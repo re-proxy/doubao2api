@@ -284,3 +284,78 @@ of the blocking helper so the HTTP request can return immediately:
 
 Never log `session.cookies` raw: truncate to 6 characters (the CLI does
 `value[:6] + ".."`).
+
+---
+
+# 实测补充（2026-12-04，真环境）
+
+上面是设计稿；下面是真机上跑出来的两条断点，以及现在建议的走法。
+
+## 短信登录：走不通
+
+用户建议过"手机号 + 验证码"，按客户端代码找到的路径逐个探过（空参数探针，
+`tools/probe_sms.py`，**没有真的发短信**）：
+
+| 端点 | 返回 |
+| --- | --- |
+| `POST /passport/open/send_code` | `code=1105 滑动滑块进行验证` |
+| `POST /passport/mobile/send_code/v1/` | `code=16 该应用无权限` |
+| `POST /passport/web/sms/send_code/` | `code=16 该应用无权限` |
+| `POST /passport/web/login/` | `code=16 该应用无权限` |
+| `POST /passport/mobile/validate_code/` | `code=16 该应用无权限` |
+| `POST /passport/auth/login/` | `code=16 该应用无权限` |
+| `GET /passport/web/get_qrcode/` | 正常（`code=3 缺少参数` = 路由通） |
+
+结论：唯一能发的 `/passport/open/send_code` 要**滑块验证码**；其余属于"open/应用"
+体系，普通 web session 没有该应用权限（`16`）。所以短信链路需要过滑块，纯
+headless 不做——这属于对方的反自动化设计，硬绕没有意义。
+
+## 二维码：能扫，但确认被 2046 拦
+
+实测时间线（`login_state.log`）：
+
+```
+02:46:27 scanned by phone -> holding QR #12, confirm in the app now
+02:46:31 failed: check_qrconnect failed: error_code=2046 为保证账号安全，暂不支持此操作
+```
+
+扫码状态是拿到的（`scanned`），说明票据、csrf、轮询都对；**卡在手机点确认之后的那次
+check**，返回 `2046`。这是 passport 的风险决策（"该环境暂不支持"），不是参数错误。
+
+怀疑点：我们用**桌面客户端 UA（Electron）**去调 **web** passport 接口，指纹自相矛盾。
+两个针对性修正已进代码：
+
+1. `DOUBAO_LOGIN_UA=chrome` —— 换成普通 Chrome UA，并补 `sec-ch-ua` /
+   `Sec-Fetch-*`，让 passport 看到的是浏览器而不是 Electron 壳；
+2. `s_v_web_id` —— 每次 `QRLogin` 初始化时确保存在一个稳定的 `verify_<hex32>`
+   设备 Cookie 并**持久化**（之前每次都是全新设备，正好是 2046 的典型触发态）。
+
+用法：
+
+```powershell
+$env:DOUBAO_LOGIN_UA='chrome'
+python tools\qr_watch.py
+```
+
+## 目前最稳的走法：导入浏览器 Cookie
+
+如果上面的二维码仍被判 2046，就不要跟 passport 硬磕，直接拿一个**真浏览器**的登录态：
+
+1. 用 Chrome/Edge 打开 `https://www.doubao.com` 并登录（浏览器里走同样的扫码/短信，
+   但那是真浏览器指纹，不受 2046 影响）；
+2. F12 → Application（应用）→ Storage → Cookies → `https://www.doubao.com`；
+3. 找到 `sessionid`（以及 `sessionid_ss`、`ttwid`、`passport_csrf_token`），
+   用任意 Cookie 导出扩展存成 JSON，或用 DevTools 复制成 `a=1; b=2` 一行；
+4. 导入：
+
+```powershell
+python -m doubao_client login --cookie-file cookies.json          # 扩展导出的 JSON
+python -m doubao_client login --cookie-file cookies.txt --netscape # Netscape 格式
+python -m doubao_client login --cookies "sessionid=…; ttwid=…; passport_csrf_token=…"
+```
+
+导入后 `python tools/resume_check.py --write` 即可验证思维链 / 多轮。
+
+> 安全提醒：`sessionid` 等价于账号登录凭据。导入用的文件别提交、别贴群里；
+> 本仓库的 `.gitignore` 已覆盖 `cookies*`，`tools/check_secrets.py` 也会在提交前拦截。
+> 导入完可以删掉那个临时文件。

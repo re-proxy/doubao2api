@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import secrets
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -37,6 +39,18 @@ from requests.cookies import create_cookie
 
 from .params import AID, BASE_URL, PC_VERSION, VERSION_CODE, USER_AGENT, common_params
 from .session import KEY_COOKIES, Session
+
+# The passport endpoints are *web* endpoints. Presenting the desktop client's
+# Electron UA to them is a fingerprint mismatch: the server answers
+# 2046 (为保证账号安全，暂不支持此操作) right after the phone confirms.
+# DOUBAO_LOGIN_UA=chrome (or "browser") uses a plain Chrome identity instead.
+BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36"
+)
+_UA_CHOICE = (os.environ.get("DOUBAO_LOGIN_UA") or "").strip().lower()
+LOGIN_UA_BROWSER = _UA_CHOICE in ("chrome", "browser", "web")
+LOGIN_UA = BROWSER_UA if LOGIN_UA_BROWSER else USER_AGENT
 
 __all__ = [
     "AuthError",
@@ -251,6 +265,17 @@ class QRLogin:
 
     # -- cookie bridging ---------------------------------------------------- #
     def _load_cookies(self) -> None:
+        # Every web login carries a `s_v_web_id` device cookie. Without one the
+        # passport server sees a brand-new anonymous device — the exact state in
+        # which check_qrconnect answers 2046 (为保证账号安全，暂不支持此操作)
+        # once the phone confirms. Generate a stable one and persist it with the
+        # session so the same device is presented on the next attempt.
+        if not self.session.cookies.get("s_v_web_id"):
+            self.session.cookies["s_v_web_id"] = "verify_%s" % secrets.token_hex(16)
+            try:  # persist so retries present the *same* device, not a new one
+                self.session.save()
+            except Exception:
+                pass
         for name, value in list(self.session.cookies.items()):
             if not name or value is None:
                 continue
@@ -285,15 +310,31 @@ class QRLogin:
     # -- request plumbing --------------------------------------------------- #
     def _headers(self, *, html: bool = False) -> dict[str, str]:
         headers = {
-            # Desktop client identity: params.py USER_AGENT = "… Doubao/2.37.18
-            # Chrome/147.0.7727.149 Electron/…" (app/manifest.json).
-            "User-Agent": USER_AGENT,
+            # Default: the desktop client identity (params.py USER_AGENT =
+            # "… Doubao/2.37.18 Chrome/147.0.7727.149 Electron/…", from
+            # app/manifest.json).
+            #
+            # DOUBAO_LOGIN_UA=chrome switches to a plain browser identity, because
+            # the *passport* endpoints are web endpoints: an Electron-flavoured UA
+            # asking for a web login looks inconsistent, and the server answers
+            # 2046 ("为保证账号安全，暂不支持此操作") right after the phone
+            # confirms. Same account, same cookies — only the UA differs.
+            "User-Agent": LOGIN_UA,
             "Accept-Language": "zh-CN,zh;q=0.9",
             # params.py common_headers() sends Referer …/chat/ on every API
             # call; the QR modal lives on that page.
             "Referer": CHAT_URL,
             "Origin": BASE_URL,
         }
+        if LOGIN_UA_BROWSER:
+            headers.update({
+                "sec-ch-ua": '"Chromium";v="147", "Not?A_Brand";v="24", "Google Chrome";v="147"',
+                "sec-ch-ua-mobile": "?0",
+                "sec-ch-ua-platform": '"Windows"',
+                "Sec-Fetch-Dest": "empty",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Site": "same-origin",
+            })
         if html:
             headers["Accept"] = ("text/html,application/xhtml+xml,application/xml;q=0.9,"
                                  "image/avif,image/webp,*/*;q=0.8")

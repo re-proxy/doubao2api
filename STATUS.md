@@ -52,17 +52,27 @@
 **要解锁必须给 `sessionid`**（`python -m doubao_client login` 扫码，或 `--cookies` 导入）。
 明细见 `docs/RESUME.md`，一条命令可复跑：`python tools\resume_check.py --write`。
 
+## 当前卡点：登录（2026-12-04 03:00）
+
+| 路径 | 状态 |
+| --- | --- |
+| 二维码扫码 | 扫码成功（日志出现 `scanned by phone`），**确认那一步被 passport 判 `2046 为保证账号安全，暂不支持此操作`** |
+| 短信验证码 | `/passport/open/send_code` 要**滑块验证码（1105）**；`/passport/mobile/send_code/v1/`、`/passport/web/login/` 等一律 `16 该应用无权限` → 不可 headless |
+| Cookie 导入 | ✅ 可用（`python -m doubao_client login --cookie-file …`），**目前最稳** |
+
+已针对 2046 做了两点修正（见 `docs/LOGIN.md` 尾部）：`DOUBAO_LOGIN_UA=chrome`
+（普通浏览器 UA + sec-ch-ua/Sec-Fetch-*）与稳定化的 `s_v_web_id` 设备 Cookie。
+若仍 2046，直接走 Cookie 导入，不要在 passport 上继续硬磕。
+
 ## 接下来的待办（按顺序）
 
-1. **登录一次**（唯一卡点，需要人扫码）
+1. **拿到登录态**（二选一）
    ```powershell
-   python tools\qr_watch.py               # 自动刷新二维码；扫完自动存 .doubao_session.json
-   # 或者：起服务后浏览器打开 http://127.0.0.1:9090/login
-   python tools\resume_check.py --write   # 复跑三项：快速档 / 思考档 / 多轮
+   $env:DOUBAO_LOGIN_UA='chrome'; python tools\qr_watch.py   # 再试一次二维码
+   python -m doubao_client login --cookie-file cookies.json  # 或：浏览器导出后导入（最稳）
+   python tools\resume_check.py --write                      # 验证三项
    ```
    期望：思考档出现 `2001/10040`；多轮拿到真实 `conversation_id` 并能回忆上文。
-   登录相关接口已实现并实测（`GET /login` 页面、`GET /login/qr` 512×512 PNG、`GET /login/status` 轮询），
-   21 个离线用例覆盖。
 
 2. **图片 / 文件上传**（纯代码，不依赖登录即可写）
    流程见 `docs/CLIENT_PROTOCOL.md` §3：
