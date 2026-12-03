@@ -1,0 +1,131 @@
+"""CLI: ``python -m doubao_client <command>``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+from .session import Session
+
+
+def _cmd_login(args: argparse.Namespace) -> int:
+    from . import auth
+
+    session = Session.load(args.session)
+    if args.cookies:
+        session = auth.import_cookies(session, cookie_string=args.cookies)
+        session.save(args.session)
+        print("imported %d cookies -> %s (logged_in=%s)"
+              % (len(session.cookies), args.session, session.has_login()))
+        return 0
+    if args.cookie_file:
+        session = auth.import_cookies(session, cookie_file=args.cookie_file,
+                                      netscape=args.netscape)
+        session.save(args.session)
+        print("imported %d cookies -> %s (logged_in=%s)"
+              % (len(session.cookies), args.session, session.has_login()))
+        return 0
+
+    def on_qr(png: bytes, url: str) -> None:
+        path = os.path.join(os.path.dirname(os.path.abspath(args.session)), "doubao_qr.png")
+        with open(path, "wb") as fh:
+            fh.write(png)
+        print("QR code saved to: %s" % path)
+        if url:
+            print("QR url: %s" % url)
+        print("Scan it with the Doubao mobile app, then wait here...")
+
+    session = auth.login_with_qr(session, on_qr=on_qr, timeout=args.timeout)
+    session.save(args.session)
+    print("login ok, %d cookies saved to %s" % (len(session.cookies), args.session))
+    return 0
+
+
+def _cmd_status(args: argparse.Namespace) -> int:
+    from .client import DoubaoClient
+
+    cli = DoubaoClient(Session.load(args.session))
+    print(json.dumps(cli.health(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_chat(args: argparse.Namespace) -> int:
+    from .client import DoubaoClient
+
+    cli = DoubaoClient(Session.load(args.session))
+    need = {"quick": 0, "think": 1, "expert": 3}[args.mode]
+    if not args.stream:
+        result = cli.chat(args.prompt, need_deep_think=need)
+        if result.thinking:
+            print("--- thinking ---\n%s\n--- answer ---" % result.thinking)
+        print(result.text)
+        return 0
+    for ev in cli.chat_stream(args.prompt, need_deep_think=need):
+        if ev.think:
+            sys.stdout.write("\033[2m%s\033[0m" % ev.think)
+        if ev.text:
+            sys.stdout.write(ev.text)
+        sys.stdout.flush()
+    print()
+    return 0
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    from .server import serve
+
+    serve(args.host, args.port)
+    return 0
+
+
+def _cmd_sign(args: argparse.Namespace) -> int:
+    """Prove the signing sidecar works without touching the chat endpoint."""
+    from .signer import Signer
+
+    with Signer() as signer:
+        sig = signer.sign("/samantha/chat/completion?aid=497858&device_platform=web",
+                          body="{}", method="POST", ttwid=args.ttwid)
+    print(json.dumps(sig.headers, ensure_ascii=False, indent=2))
+    if not any(k.lower() == "x-bogus" for k in sig.headers):
+        print("ERROR: no X-Bogus in the signature", file=sys.stderr)
+        return 1
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="doubao_client", description="doubao2api-client")
+    p.add_argument("--session", default=os.environ.get("DOUBAO_SESSION_FILE", ".doubao_session.json"))
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    pl = sub.add_parser("login", help="QR login (headless) or import cookies")
+    pl.add_argument("--cookies", default="", help="cookie header string: a=1; b=2")
+    pl.add_argument("--cookie-file", default="", help="json dict or Netscape cookies.txt")
+    pl.add_argument("--netscape", action="store_true", help="parse --cookie-file as Netscape cookies.txt")
+    pl.add_argument("--timeout", type=float, default=180.0)
+    pl.set_defaults(func=_cmd_login)
+
+    ps = sub.add_parser("status", help="probe the session against the API")
+    ps.set_defaults(func=_cmd_status)
+
+    pc = sub.add_parser("chat", help="one-shot chat")
+    pc.add_argument("prompt")
+    pc.add_argument("--mode", choices=("quick", "think", "expert"), default="quick")
+    pc.add_argument("--stream", action="store_true")
+    pc.set_defaults(func=_cmd_chat)
+
+    pv = sub.add_parser("serve", help="start the OpenAI-compatible server")
+    pv.add_argument("--host", default=os.environ.get("DOUBAO_HOST", "127.0.0.1"))
+    pv.add_argument("--port", type=int, default=int(os.environ.get("DOUBAO_PORT", "9090")))
+    pv.set_defaults(func=_cmd_serve)
+
+    pg = sub.add_parser("sign", help="check the signing sidecar (debug)")
+    pg.add_argument("--ttwid", default="1%7Ctest")
+    pg.set_defaults(func=_cmd_sign)
+
+    args = p.parse_args(argv)
+    return int(args.func(args) or 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

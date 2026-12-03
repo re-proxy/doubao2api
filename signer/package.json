@@ -1,0 +1,21 @@
+{
+  "name": "doubao-client-signer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local HTTP sidecar that runs the Doubao PC client's bundled webmssdk (window.byted_acrawler) inside jsdom and returns X-Bogus / X-MS-STUB headers.",
+  "type": "commonjs",
+  "main": "server.js",
+  "bin": {
+    "doubao-client-signer": "server.js"
+  },
+  "scripts": {
+    "start": "node server.js --port 0",
+    "selftest": "node selftest.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "jsdom": "^31.0.1"
+  }
+}

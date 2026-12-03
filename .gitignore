@@ -1,0 +1,31 @@
+# session / identity — never commit
+.doubao_session.json
+*.session.json
+cookies*.txt
+doubao_qr.png
+
+# vendor SDK: ByteDance's proprietary code, NOT redistributed.
+# Recreate it from your own client copy: python tools/extract_assets.py
+signer/vendor/webmssdk.js
+signer/vendor/PROVENANCE.md
+
+# derived artifacts
+build/
+signer/.npmcache/
+signer/node_modules/
+__pycache__/
+*.pyc
+*.log
+
+# scratch output from the tools
+chat*.txt
+dbg*.txt
+e2e*.txt
+modes*.txt
+fresh.txt
+srv.log
+srv.err
+test_out.txt
+t2.txt
+final_*.txt
+*.json.tmp

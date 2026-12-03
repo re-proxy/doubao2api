@@ -1,0 +1,124 @@
+"""Persistent client identity + cookie jar.
+
+The desktop client keeps a device identity locally (deviceregister) and a
+cookie jar for the doubao.com origin. We reproduce both in a single JSON file
+so a session can be handed around, and so `doubao-client login` can drop
+cookies in without touching a browser.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+DEFAULT_SESSION_PATH = Path(
+    os.environ.get("DOUBAO_SESSION_FILE")
+    or (Path(__file__).resolve().parent.parent / ".doubao_session.json")
+)
+
+# Cookies the API actually needs, in rough order of importance.
+KEY_COOKIES = (
+    "sessionid",
+    "sessionid_ss",
+    "sid_tt",
+    "ttwid",
+    "passport_csrf_token",
+    "passport_csrf_token_default",
+    "s_v_web_id",
+    "msToken",
+    "odin_tt",
+    "uid_tt",
+    "uid_tt_ss",
+    "sid_guard",
+    "passport_auth_status",
+)
+
+
+def _new_device_id() -> str:
+    # 19-digit numeric device id, same shape the client registers.
+    return str(random.randint(7_000_000_000_000_000_000, 7_999_999_999_999_999_999))
+
+
+@dataclass
+class Session:
+    cookies: dict[str, str] = field(default_factory=dict)
+    device_id: str = ""
+    tea_uuid: str = ""
+    web_id: str = "0"
+    created_at: float = 0.0
+    note: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.device_id:
+            self.device_id = _new_device_id()
+        if not self.tea_uuid:
+            self.tea_uuid = self.device_id
+        if not self.created_at:
+            self.created_at = time.time()
+
+    # -- cookie helpers ---------------------------------------------------- #
+    def cookie_header(self) -> str:
+        return "; ".join("%s=%s" % (k, v) for k, v in self.cookies.items() if v)
+
+    def has_login(self) -> bool:
+        return bool(self.cookies.get("sessionid") or self.cookies.get("sessionid_ss")
+                    or self.cookies.get("sid_tt"))
+
+    def missing_key_cookies(self) -> list[str]:
+        return [k for k in KEY_COOKIES if not self.cookies.get(k)]
+
+    # -- persistence -------------------------------------------------------- #
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "cookies": self.cookies,
+            "device_id": self.device_id,
+            "tea_uuid": self.tea_uuid,
+            "web_id": self.web_id,
+            "created_at": self.created_at,
+            "note": self.note,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Session":
+        return cls(
+            cookies=dict(data.get("cookies") or {}),
+            device_id=str(data.get("device_id") or ""),
+            tea_uuid=str(data.get("tea_uuid") or ""),
+            web_id=str(data.get("web_id") or "0"),
+            created_at=float(data.get("created_at") or 0.0),
+            note=str(data.get("note") or ""),
+        )
+
+    def save(self, path: str | os.PathLike[str] | None = None) -> Path:
+        target = Path(path) if path else DEFAULT_SESSION_PATH
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            os.chmod(target, 0o600)
+        except Exception:
+            pass
+        return target
+
+    @classmethod
+    def load(cls, path: str | os.PathLike[str] | None = None) -> "Session":
+        target = Path(path) if path else DEFAULT_SESSION_PATH
+        if not target.exists():
+            return cls()
+        return cls.from_dict(json.loads(target.read_text(encoding="utf-8")))
+
+    # -- import from other formats ------------------------------------------ #
+    def import_cookie_string(self, raw: str) -> "Session":
+        """Merge a `a=1; b=2` cookie header (from devtools / the client) into this session."""
+        sess = self
+        for part in raw.replace("\n", ";").split(";"):
+            part = part.strip()
+            if not part or "=" not in part:
+                continue
+            k, v = part.split("=", 1)
+            sess.cookies[k.strip()] = v.strip()
+        return sess
