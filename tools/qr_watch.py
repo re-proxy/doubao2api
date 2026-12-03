@@ -80,8 +80,8 @@ def main() -> int:
             cookies = res.get("cookies") or {}
             session.cookies.update(cookies)
             saved = session.save(args.session)
-            print("\n✅ login ok — %d cookies, sessionid=%s…"
-                  % (len(cookies), str(cookies.get("sessionid", ""))[:6]))
+            print("\n✅ login ok — %d cookies (sessionid %s, value not shown)"
+                  % (len(cookies), "set" if cookies.get("sessionid") else "MISSING"))
             print("   saved: %s" % saved)
             print("   next : python tools\\resume_check.py --write")
             return 0

@@ -1,15 +1,32 @@
-# session / identity — never commit
+# ---------------------------------------------------------------------------
+# Credentials and identity: NEVER commit. See docs/PRIVACY.md
+# ---------------------------------------------------------------------------
 .doubao_session.json
-*.session.json
+*session*.json
 cookies*.txt
+cookies/
+*.cookie
+login_qr.png
+qr*.png
 doubao_qr.png
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+secrets.*
 
-# vendor SDK: ByteDance's proprietary code, NOT redistributed.
+# ---------------------------------------------------------------------------
+# Vendor SDK: ByteDance's proprietary code, NOT redistributed.
 # Recreate it from your own client copy: python tools/extract_assets.py
+# ---------------------------------------------------------------------------
 signer/vendor/webmssdk.js
 signer/vendor/PROVENANCE.md
 
-# derived artifacts
+# ---------------------------------------------------------------------------
+# Derived artifacts (regenerate: python tools/extract_assets.py)
+# ---------------------------------------------------------------------------
 build/
 signer/.npmcache/
 signer/node_modules/
@@ -17,7 +34,9 @@ __pycache__/
 *.pyc
 *.log
 
-# scratch output from the tools
+# ---------------------------------------------------------------------------
+# Scratch output from the tools
+# ---------------------------------------------------------------------------
 chat*.txt
 dbg*.txt
 e2e*.txt
@@ -29,6 +48,3 @@ test_out.txt
 t2.txt
 final_*.txt
 *.json.tmp
-
-# QR image written by tools/qr_watch.py
-login_qr.png

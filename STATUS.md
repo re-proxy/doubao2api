@@ -97,9 +97,10 @@
 | 工作区 | `F:\Doubao_sandbox`（客户端解包在 `app/`，815MB 安装包在 `download/`） |
 | 项目 | `F:\Doubao_sandbox\doubao2api-client` |
 | 远端 | `git@github.com:re-proxy/doubao2api.git`（默认分支 `main`，空库） |
-| Git 身份 | `Costiae` (user.name=Constantine, 1462104748@qq.com)，SSH 已验证 |
+| Git 身份 | GitHub `Costiae`（SSH 已验证；提交邮箱用 noreply，不写入文档） |
 | 依赖 | Python `requests`；Node + `jsdom`（`npm install --prefix signer`） |
-| 会话 | `.doubao_session.json`（含 device_id / ttwid，**已 gitignore**） |
+| 会话 | `.doubao_session.json`（含 device_id / ttwid / 登录后另有 sessionid，**已 gitignore**） |
+| 隐私 | `docs/PRIVACY.md`：数据地图、出网三处、自查命令；`python -m doubao_client harden` 收紧 ACL |
 | 客户端包指纹 | `7EDA546F43AF056055A9AB74039106ED3D42A2D3C8540159A50D4BA720F37D32` |
 
 ## 仓库里没有的东西（有意为之）

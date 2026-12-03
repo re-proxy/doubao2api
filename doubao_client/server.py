@@ -180,8 +180,13 @@ class Handler(BaseHTTPRequestHandler):
         self._json(401, {"error": {"message": "invalid api key", "type": "auth"}})
         return False
 
-    def log_message(self, fmt: str, *args: Any) -> None:  # quieter default logging
-        print("[%s] %s" % (self.log_date_time_string(), fmt % args))
+    def log_message(self, fmt: str, *args: Any) -> None:  # quieter, query-free logging
+        # Query strings are deliberately dropped: /login/status carries a ticket
+        # and other routes can carry user content. Path + status code is enough.
+        path = (getattr(self, "path", "") or "").split("?")[0]
+        code = args[1] if len(args) > 1 else "-"
+        print("[%s] %s %s %s" % (self.log_date_time_string(),
+                                 getattr(self, "command", "-"), path, code))
 
     # -- routes ---------------------------------------------------------- #
     def _authed_or_loopback(self) -> bool:

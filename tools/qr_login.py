@@ -273,11 +273,9 @@ def main(argv: list[str] | None = None) -> int:
     print("\nlogged in.")
     print("session saved to %s" % path)
     names = sorted(session.cookies)
-    print("cookies (%d):" % len(names))
+    print("cookies (%d, values never printed):" % len(names))
     for name in names:
-        value = session.cookies[name]
-        short = value if len(value) <= 6 else value[:6] + ".."
-        print("  %-28s %s" % (name, short))
+        print("  %-28s %d chars" % (name, len(session.cookies[name] or "")))
     missing = [c for c in ("sessionid", "ttwid", "passport_csrf_token") if not session.cookies.get(c)]
     if missing:
         print("warning: missing key cookie(s): %s" % ", ".join(missing))

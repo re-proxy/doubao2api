@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,6 +43,35 @@ KEY_COOKIES = (
 def _new_device_id() -> str:
     # 19-digit numeric device id, same shape the client registers.
     return str(random.randint(7_000_000_000_000_000_000, 7_999_999_999_999_999_999))
+
+
+def restrict_to_current_user(path: Path) -> bool:
+    """Best-effort: make the session file readable by this user only.
+
+    The file holds live login cookies, so it should not be world-readable.
+    On Windows `chmod` does nothing useful, so we try to drop inheritance and
+    grant only the current account with `icacls`. A restricted (AppContainer /
+    sandbox) token usually lacks WRITE_DAC and the call fails — we then report
+    False instead of pretending it worked; `python -m doubao_client harden`
+    re-runs it from a normal shell.
+    """
+    if os.name == "nt":
+        user = os.environ.get("USERNAME") or ""
+        if not user:
+            return False
+        try:
+            res = subprocess.run(  # noqa: S603,S607
+                ["icacls", str(path), "/inheritance:r", "/grant:r", "%s:F" % user],
+                check=False, capture_output=True, timeout=15,
+            )
+            return res.returncode == 0
+        except Exception:
+            return False
+    try:
+        os.chmod(path, 0o600)
+        return True
+    except Exception:
+        return False
 
 
 @dataclass
@@ -97,11 +127,20 @@ class Session:
     def save(self, path: str | os.PathLike[str] | None = None) -> Path:
         target = Path(path) if path else DEFAULT_SESSION_PATH
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
-        try:
-            os.chmod(target, 0o600)
-        except Exception:
-            pass
+        # Write 0600 from the start, then tighten the ACL: the file holds live
+        # cookies and must never be readable by other accounts on the machine.
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(self.to_dict(), ensure_ascii=False, indent=2))
+        gained = restrict_to_current_user(target)
+        if not gained and os.name == "nt":
+            # Reported once per process so it is visible but does not spam.
+            import warnings
+
+            warnings.warn(
+                "could not tighten permissions on %s (no WRITE_DAC in this token); "
+                "run `python -m doubao_client harden` from a normal terminal"
+                % target.name, RuntimeWarning, stacklevel=2)
         return target
 
     @classmethod

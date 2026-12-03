@@ -72,6 +72,25 @@ def _cmd_chat(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_harden(args: argparse.Namespace) -> int:
+    """Tighten the session file's permissions (needs a normal, non-sandboxed shell)."""
+    from pathlib import Path
+
+    from .session import restrict_to_current_user
+
+    path = Path(args.session)
+    if not path.exists():
+        print("no session file at %s — nothing to protect" % path)
+        return 0
+    if restrict_to_current_user(path):
+        print("ok: %s now restricted to the current account" % path)
+        return 0
+    print("could not change permissions on %s" % path)
+    print("run this in a normal (non-sandboxed) terminal instead:")
+    print('  icacls "%s" /inheritance:r /grant:r "%%USERNAME%%:F"' % path)
+    return 1
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     from .server import serve
 
@@ -122,6 +141,9 @@ def main(argv: list[str] | None = None) -> int:
     pg = sub.add_parser("sign", help="check the signing sidecar (debug)")
     pg.add_argument("--ttwid", default="1%7Ctest")
     pg.set_defaults(func=_cmd_sign)
+
+    ph = sub.add_parser("harden", help="restrict the session file to your account")
+    ph.set_defaults(func=_cmd_harden)
 
     args = p.parse_args(argv)
     return int(args.func(args) or 0)
