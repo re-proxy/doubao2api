@@ -56,10 +56,13 @@
 
 1. **登录一次**（唯一卡点，需要人扫码）
    ```powershell
-   python -m doubao_client login          # 生成 QR PNG 并等待扫码，约 60s 内有效
+   python tools\qr_watch.py               # 自动刷新二维码；扫完自动存 .doubao_session.json
+   # 或者：起服务后浏览器打开 http://127.0.0.1:9090/login
    python tools\resume_check.py --write   # 复跑三项：快速档 / 思考档 / 多轮
    ```
    期望：思考档出现 `2001/10040`；多轮拿到真实 `conversation_id` 并能回忆上文。
+   登录相关接口已实现并实测（`GET /login` 页面、`GET /login/qr` 512×512 PNG、`GET /login/status` 轮询），
+   21 个离线用例覆盖。
 
 2. **图片 / 文件上传**（纯代码，不依赖登录即可写）
    流程见 `docs/CLIENT_PROTOCOL.md` §3：

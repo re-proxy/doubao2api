@@ -29,3 +29,6 @@ test_out.txt
 t2.txt
 final_*.txt
 *.json.tmp
+
+# QR image written by tools/qr_watch.py
+login_qr.png

@@ -74,8 +74,10 @@ python tools\extract_assets.py --list
 # 2) 验证签名侧车（不联网、不登录，应打印出 X-Bogus）
 python -m doubao_client sign --ttwid "1%7Ctest"
 
-# 3) 登录（可选：匿名态就能对话，登录后可解锁思维链/多轮/历史）
-python -m doubao_client login                       # 二维码，扫码即可
+# 3) 登录（可选：匿名态就能用快速档；登录后才解锁思维链/多轮/历史）
+python tools\qr_watch.py                            # 自动刷新二维码 + 扫码后自动保存（推荐）
+python -m doubao_client login                       # 同上，但只出一张（60s 内有效）
+python -m doubao_client serve                       # 或起服务后浏览器打开 /login 扫码
 python -m doubao_client login --cookies "sessionid=xxx; ttwid=yyy; passport_csrf_token=zzz"
 python -m doubao_client login --cookie-file cookies.txt --netscape
 
@@ -120,6 +122,15 @@ for chunk in client.chat.completions.create(
 | `doubao-expert` | 3 | 专家（`use_auto_cot`） |
 
 请求体额外支持 `conversation_id`（续接多轮）与 `bot_id`（覆盖默认 Bot）。
+
+| `GET /v1/models` | 模型列表 |
+| `GET /health` | 进程健康（不含网络探测） |
+| `GET /auth/status` | 会话探活（会真发一次对话） |
+| `GET /login` | 浏览器扫码登录页（仅回环地址免 Key） |
+| `GET /login/qr` · `GET /login/status` | 二维码 PNG / 轮询状态（供脚本调用） |
+| `POST /v1/chat/completions` | 对话，`stream` 可选 |
+
+登录接口默认**只允许本机访问**（`127.0.0.1`/`::1`）；即使设了 `DOUBAO_API_KEY`，本机浏览器也能直接打开 `/login` 扫码。
 
 ## 配置
 
