@@ -1,6 +1,6 @@
 # 状态记录
 
-> 快照时间：**2026-12-04 01:00 (+08)** ｜ 上一次真上游成功：**00:10** ｜ 当前状态：**IP 风控冷却中**
+> 快照时间：**2026-12-04 01:15 (+08)** ｜ 最近一次真上游成功：**01:13** ｜ 当前状态：**冷却已解除，快速档可用**
 > 本文件用于跨会话接力：先读这里，再读 `README.md` 与 `docs/CLIENT_PROTOCOL.md`。
 
 ## 一句话
@@ -23,54 +23,57 @@
 
 关键反直觉发现：**`sessionid` 不是"能不能用"的门槛，`ttwid` 才是匿名身份**；`sessionid` 只决定"用谁的账号"。
 
-## 当前阻塞
+## 当前阻塞 / 已解阻塞
 
-上游对突发请求回 `710022002`（不是签名问题）：
+突发风控 `710022002` 已实测完整时间线：
 
 ```
 00:10  3 次调用成功（快档非流式 9.5s + 流式 5.7s）
 00:11  连发第 4/5/6 次 → 710022002
-00:12  等 75s 重试 → 仍 710022002
-00:13  换全新 device_id + ttwid → 仍 710022002   ← 所以是按 IP
-00:16  等 6 分钟重试 → 仍 710022002
-00:57  等 47 分钟重试 → 仍 503（710022002）
+00:12  等 75s 重试 → 仍拦
+00:13  换全新 device_id + ttwid → 仍拦   ← 所以是按 IP
+00:16  等 6 分钟 → 仍拦
+00:57  等 47 分钟 → 仍拦
+01:13  等 63 分钟 → ✅ 恢复
 ```
 
-**结论：突发闸门按 IP 计，冷却期 ≥ 47 分钟**（具体上限未知）。改参数、换身份都无效。
-客户端因此内置 `DOUBAO_MIN_INTERVAL`（默认 1.0s）节流；建议实际使用 ≥ 3s/次。
+**结论：突发闸门按 IP 计，冷却 ≈ 63 分钟**（上界未知）。改参数、换身份都无效。
+客户端内置 `DOUBAO_MIN_INTERVAL`（默认 1.0s）节流；建议实际使用 ≥ 3s/次。
 
-## 冷却后待办（按顺序，每步都很省请求）
+## 冷却后的续跑结果（01:14）
 
-1. **冒烟复现**（1 次请求）
+| 检查 | 结果 |
+| --- | --- |
+| 快速档 | ✅ 309 字符中文回答，传输/签名/身份全对 |
+| 思考档 | ⚠️ 无 `10040` 块（`think_chars=0`），只有正文与推荐问题 |
+| 多轮 | ⚠️ ACK 只回 `conversation_id=0`，无法续接 |
+
+→ 二者参数都按客户端发对了，差别在**身份**：匿名（只有 `ttwid`）只能快速档、无会话记忆。
+**要解锁必须给 `sessionid`**（`python -m doubao_client login` 扫码，或 `--cookies` 导入）。
+明细见 `docs/RESUME.md`，一条命令可复跑：`python tools\resume_check.py --write`。
+
+## 接下来的待办（按顺序）
+
+1. **登录一次**（唯一卡点，需要人扫码）
    ```powershell
-   python tools\e2e_check.py --model doubao --prompt "用一句话说明什么是SSE"
+   python -m doubao_client login          # 生成 QR PNG 并等待扫码，约 60s 内有效
+   python tools\resume_check.py --write   # 复跑三项：快速档 / 思考档 / 多轮
    ```
-   期望：`finish=stop` + 正常中文回答。若仍 710022002，继续等。
+   期望：思考档出现 `2001/10040`；多轮拿到真实 `conversation_id` 并能回忆上文。
 
-2. **思考档 / 思维链**（1 次请求）
-   ```powershell
-   python tools\mode_census.py "9.11和9.9哪个大？先思考再回答" "1"
-   ```
-   期望：`types` 里出现 `(2001, 10040)`，`think` 非空。
-   - 若仍无 `10040` → 匿名不给思维链，需 `python -m doubao_client login` 后复测；
-   - 顺手确认 `content_type=2008`（搜索/思考增量）是否也出现。
-
-3. **多轮 `conversation_id`**（2 次请求，中间隔 5s）
-   匿名态 ACK 回 `conversation_id=0`；登录后应变成真实会话 id。
-   验证：第一轮记录 `conversation_id`，第二轮带上它问"我叫什么"，看是否续接。
-
-4. **图片 / 文件上传**（未实现，纯代码工作量）
-   流程已记录在 `docs/CLIENT_PROTOCOL.md` §3：
+2. **图片 / 文件上传**（纯代码，不依赖登录即可写）
+   流程见 `docs/CLIENT_PROTOCOL.md` §3：
    `/alice/resource/prepare_upload` → `/top/v1?Action=ApplyImageUpload`（AWS SigV4）
    → TOS `POST /upload/v1/{store_uri}`（`Content-CRC32`）→ `CommitImageUpload`。
-   接完在 `protocol.py` 已有 `image_block()` / `file_block()` / `attachment_block()` 可直接用。
+   `protocol.py` 里 `image_block()` / `file_block()` / `attachment_block()` 已就绪。
 
-5. **生成类**（图片 2010 / 视频 2021 / 音乐 2005）
-   同一端点，换 `content_type` 与该 block 结构；视频要接 `/samantha/chat/async/stream`。
+3. **生成类**（图片 2010 / 视频 2021 / 音乐 2005）
+   同一端点换 `content_type`；视频还要接 `/samantha/chat/async/stream`。
 
-6. **桌面端专有能力**（最有想象空间，纯调研）
+4. **桌面端专有能力**（最有想象空间，纯调研）
    `pip_main.exe`（豆包操作电脑）、`sdks/aha_cua`、`task-mode-resource`（browser_use / computer_use）、
-   `mcp_helper.dll`。先找它们的接口面：在 `build/bizpak` 里搜 `aha_cua` / `computer_use` / `task_mode`。
+   `mcp_helper.dll`。先在 `python tools\extract_assets.py` 解出的 `build/bizpak` 里搜
+   `aha_cua` / `computer_use` / `task_mode`，定位它们的接口面。
 
 ## 已知坑（都踩过，别再踩）
 
