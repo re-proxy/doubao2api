@@ -48,3 +48,6 @@ test_out.txt
 t2.txt
 final_*.txt
 *.json.tmp
+
+# test artefacts
+tests/_tmp/

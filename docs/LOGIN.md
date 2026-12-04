@@ -337,24 +337,31 @@ $env:DOUBAO_LOGIN_UA='chrome'
 python tools\qr_watch.py
 ```
 
+**第二次实测（13:14）仍然 2046**：换成普通 Chrome UA + 稳定 `s_v_web_id` 之后再扫一次，
+依旧是 `scanned by phone` → `2046`。所以结论修正为：
+
+> `2046` 是**账号 / 服务端层面的登录限制**，不是我们能调的请求参数或指纹问题
+> （两次不同指纹、不同票据、不同时间段，结果一致）。继续在 passport 上试没有意义。
+
 ## 目前最稳的走法：导入浏览器 Cookie
 
 如果上面的二维码仍被判 2046，就不要跟 passport 硬磕，直接拿一个**真浏览器**的登录态：
 
 1. 用 Chrome/Edge 打开 `https://www.doubao.com` 并登录（浏览器里走同样的扫码/短信，
    但那是真浏览器指纹，不受 2046 影响）；
-2. F12 → Application（应用）→ Storage → Cookies → `https://www.doubao.com`；
-3. 找到 `sessionid`（以及 `sessionid_ss`、`ttwid`、`passport_csrf_token`），
-   用任意 Cookie 导出扩展存成 JSON，或用 DevTools 复制成 `a=1; b=2` 一行；
-4. 导入：
+2. 任选一种导出（**`sessionid` 是 HttpOnly，`document.cookie` 拿不到，别用控制台**）：
 
-```powershell
-python -m doubao_client login --cookie-file cookies.json          # 扩展导出的 JSON
-python -m doubao_client login --cookie-file cookies.txt --netscape # Netscape 格式
-python -m doubao_client login --cookies "sessionid=…; ttwid=…; passport_csrf_token=…"
-```
+   | 方式 | 操作 | 导入 |
+   | --- | --- | --- |
+   | **Copy as cURL（最省事）** | F12 → Network → 选任意 `doubao.com` 请求 → 右键 → Copy → **Copy as cURL (bash)** | `python -m doubao_client login --cookie-file curl.txt` |
+   | 扩展导出 JSON | Cookie-Editor 等 → Export → 存成 `cookies.json` | `python -m doubao_client login --cookie-file cookies.json` |
+   | Netscape `cookies.txt` | 扩展"导出 Netscape 格式" | `python -m doubao_client login --cookie-file cookies.txt --netscape` |
+   | DevTools 手工复制 | Application → Cookies → 拼成 `a=1; b=2` | `python -m doubao_client login --cookies "sessionid=…; ttwid=…"` |
 
-导入后 `python tools/resume_check.py --write` 即可验证思维链 / 多轮。
+   三种文件格式都会自动识别（JSON dict / JSON list / Netscape / cURL），不用指定 `--netscape` 也行，
+   只要内容像 cURL 就会按 cURL 解析。
+
+3. 导入后 `sessionid` 会进 `.doubao_session.json`（已 gitignore、0600）。**导出文件请立刻删掉**。
 
 > 安全提醒：`sessionid` 等价于账号登录凭据。导入用的文件别提交、别贴群里；
 > 本仓库的 `.gitignore` 已覆盖 `cookies*`，`tools/check_secrets.py` 也会在提交前拦截。

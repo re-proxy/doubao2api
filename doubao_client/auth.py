@@ -29,6 +29,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import secrets
 import time
 from pathlib import Path
@@ -689,16 +690,51 @@ def login_with_qr(session: Session | None = None, *, on_qr: Callable | None = No
 # --------------------------------------------------------------------------- #
 # cookie import
 # --------------------------------------------------------------------------- #
-def import_cookies(session: Session | None = None, *, cookie_string: str = "",
-                   cookie_file: str = "", netscape: bool = False) -> Session:
-    """Merge cookies from a header string, a JSON file or a Netscape cookies.txt.
+# "Copy as cURL" from DevTools is often the easiest export: it is the only one
+# that includes HttpOnly cookies such as `sessionid`.
+_CURL_COOKIE_HEADER = re.compile(r"(?:-H|--header)\s+(['\"])cookie:\s*(.*?)\1", re.I | re.S)
+_CURL_COOKIE_FLAG = re.compile(r"(?:^|\s)(?:-b|--cookie)\s+(['\"])(.*?)\1", re.S)
 
-    ``cookie_string`` wins over ``cookie_file`` when both are given; every
+
+def _cookies_from_curl(target: dict[str, str], text: str) -> int:
+    """Merge cookies out of a pasted `curl ...` command. Returns how many names were added."""
+    before = len(target)
+    body = text.replace("\\\r\n", " ").replace("\\\n", " ")
+    found = 0
+    for rx in (_CURL_COOKIE_HEADER, _CURL_COOKIE_FLAG):
+        m = rx.search(body)
+        if not m:
+            continue
+        payload = m.group(2)
+        if "=" in payload:
+            _merge_cookie_string(target, payload)
+            found += 1
+    return len(target) - before if found else 0
+
+
+def looks_like_curl(text: str) -> bool:
+    head = text.lstrip()[:40].lower()
+    return head.startswith("curl ") or head.startswith("curl.exe ")
+
+
+def import_cookies(session: Session | None = None, *, cookie_string: str = "",
+                   cookie_file: str = "", netscape: bool = False,
+                   curl: str = "") -> Session:
+    """Merge cookies from a header string, a cURL command, a JSON file or a Netscape cookies.txt.
+
+    ``cookie_string``/``curl`` win over ``cookie_file`` when both are given; every
     format is merged into (never replacing) the existing jar.
     """
     sess = session if session is not None else Session()
+    if curl:
+        if not _cookies_from_curl(sess.cookies, curl):
+            raise AuthError("no cookie header found in the pasted cURL command")
     if cookie_string:
-        _merge_cookie_string(sess.cookies, cookie_string)
+        if looks_like_curl(cookie_string):
+            if not _cookies_from_curl(sess.cookies, cookie_string):
+                raise AuthError("the string looks like cURL but carries no cookie header")
+        else:
+            _merge_cookie_string(sess.cookies, cookie_string)
 
     if cookie_file:
         path = Path(cookie_file).expanduser()
@@ -713,7 +749,11 @@ def import_cookies(session: Session | None = None, *, cookie_string: str = "",
                 raise AuthError("no cookies parsed from Netscape file %s" % path)
         else:
             stripped = text.strip()
-            if stripped[:1] in ("{", "["):
+            if looks_like_curl(stripped):
+                if not _cookies_from_curl(sess.cookies, stripped):
+                    raise AuthError("cURL file %s carries no cookie header "
+                                    "(use 'Copy as cURL' from the Network tab)" % path)
+            elif stripped[:1] in ("{", "["):
                 try:
                     obj = json.loads(stripped)
                 except ValueError as exc:
