@@ -51,3 +51,10 @@ final_*.txt
 
 # test artefacts
 tests/_tmp/
+
+# browser profile used by 'login --browser'
+.browser-profile/
+
+# probe artefacts
+captcha_probe.js
+edge_*.txt

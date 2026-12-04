@@ -1,7 +1,50 @@
 # 状态记录
 
-> 快照时间：**2026-12-04 01:15 (+08)** ｜ 最近一次真上游成功：**01:13** ｜ 当前状态：**冷却已解除，快速档可用**
+> 快照时间：**2026-12-04 15:00 (+08)** ｜ 目标部署形态：**远程 Docker / 无头 Linux**
 > 本文件用于跨会话接力：先读这里，再读 `README.md` 与 `docs/CLIENT_PROTOCOL.md`。
+
+## 部署前提（重要，之前搞错过）
+
+这套东西跑在**远程 Docker** 里：没有桌面、没有浏览器、没有 GUI。
+所以任何"在本地开个浏览器窗口"的方案都不成立（我一度写了 `browser_login.py`，
+那是桌面调试用的，**不是**部署路径）。
+
+正确形态：**服务器拿挑战 → 滑块渲染在用户自己的浏览器里 → ticket 回传服务器 → 会话落在服务器上**。
+
+## 登录：当前实现（手机号 + 短信，滑块交给人类）
+
+```
+服务器 (Docker, 无头)                     用户的浏览器
+-------------------------                 --------------
+POST /passport/open/send_code  → 1105
+  ← 拿到 verify_center_decision_conf
+GET /login  ────────────────────────────►  加载 secsdk captcha.js
+                                           渲染滑块
+POST /login/verify  ◄────────────────────  人划完 → ticket
+POST send_code + verify_ticket  → 短信发出
+POST /login/code    ◄────────────────────  人填 6 位验证码
+validate_code → Set-Cookie sessionid
+存 .doubao_session.json
+```
+
+已验证：`/login/start` 真能拿到滑块挑战（977 字节 conf，`subtype=slide`，
+`verify_event=tt_send_code_others_type`），页面正常引用
+`lf-cdn-tos.bytescm.com/.../secsdk-captcha/cn2/2.21.2/captcha.js`。
+SDK 公开接口：`initVerifyCenter / renderCaptcha / getCaptchaWebId / SMS`。
+
+**待验证**：滑块通过后 `successCb` 回传的 ticket 字段名，以及
+`/passport/mobile/validate_code/` 在带 `mobile+code` 时是否放行（之前空参返回 16）。
+页面上有诊断面板，会把这些原样打印出来。
+
+## 其他登录路径（都已排除）
+
+| 路径 | 结论 |
+| --- | --- |
+| 二维码扫码 | 能扫、能拿到 `scanned`，但确认被 `2046 为保证账号安全` 挡（两次实测，换指纹无效）→ 账号级限制 |
+| `/passport/mobile/send_code/v1/` 等 | `16 该应用无权限` |
+| 桌面浏览器窗口 | 只适合本机调试；Docker 里没有浏览器 |
+| Cookie 导入 | 兜底可用，四种格式（含 `Copy as cURL`） |
+
 
 ## 一句话
 

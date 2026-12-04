@@ -14,6 +14,20 @@ def _cmd_login(args: argparse.Namespace) -> int:
     from . import auth
 
     session = Session.load(args.session)
+    if args.browser:
+        from .browser_login import BrowserLoginError, login_with_browser
+
+        try:
+            session = login_with_browser(session, timeout=args.timeout,
+                                         browser_exe=args.browser_exe,
+                                         close=args.close_browser)
+        except BrowserLoginError as e:
+            print("browser login failed: %s" % e)
+            return 1
+        path = session.save(args.session)
+        print("login ok, %d cookies saved to %s" % (len(session.cookies), path))
+        print("next: python tools\\resume_check.py --write")
+        return 0
     if args.curl:
         session = auth.import_cookies(session, curl=args.curl)
         session.save(args.session)
@@ -124,6 +138,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pl = sub.add_parser("login", help="QR login (headless) or import cookies")
+    pl.add_argument("--browser", action="store_true",
+                    help="open a real browser, log in by hand (SMS + slider), harvest the session")
+    pl.add_argument("--browser-exe", default="", help="path to chrome.exe/msedge.exe")
+    pl.add_argument("--close-browser", action="store_true", help="close the browser after login")
     pl.add_argument("--cookies", default="", help="cookie header string: a=1; b=2 (or a cURL command)")
     pl.add_argument("--curl", default="", help="a pasted `curl ...` command (Copy as cURL)")
     pl.add_argument("--cookie-file", default="", help="json dict/list, Netscape cookies.txt, or a saved cURL command")

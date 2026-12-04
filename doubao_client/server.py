@@ -38,6 +38,20 @@ STATE: dict[str, Any] = {"client": None, "started": time.time(), "requests": 0, 
 QR_STATE: dict[str, Any] = {"login": None, "ticket": "", "png": b"", "expires": 0.0,
                             "lock": threading.Lock()}
 
+# Phone+SMS login (slider solved by the human, in their own browser).
+LOGIN_STATE: dict[str, Any] = {"flow": None, "lock": threading.Lock()}
+
+
+def get_login_flow() -> Any:
+    from .login_flow import LoginFlow
+
+    with LOGIN_STATE["lock"]:
+        flow = LOGIN_STATE.get("flow")
+        if flow is None:
+            flow = LoginFlow(get_client().session)
+            LOGIN_STATE["flow"] = flow
+        return flow
+
 
 def _new_qr_login(session: Session | None = None) -> Any:
     from .auth import QRLogin
@@ -45,39 +59,153 @@ def _new_qr_login(session: Session | None = None) -> Any:
     return QRLogin(session)
 
 
-LOGIN_PAGE = """<!doctype html><meta charset="utf-8">
+LOGIN_PAGE = r"""<!doctype html><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>doubao2api-client · 登录</title>
 <style>
- body{font:15px/1.6 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#0f1115;color:#e6e6e6}
- .card{background:#171a21;padding:28px 32px;border-radius:14px;text-align:center;max-width:420px}
- img{width:320px;height:320px;background:#fff;border-radius:10px;padding:10px}
- h1{font-size:17px;font-weight:600;margin:0 0 14px}
- .s{margin-top:14px;font-size:13px;color:#9aa0aa;word-break:break-all}
- </style>
+ :root{color-scheme:dark}
+ body{font:15px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;min-height:100vh;
+      display:grid;place-items:center;background:#0f1115;color:#e8e8ea}
+ .card{background:#171a21;border:1px solid #232833;border-radius:14px;padding:26px 28px;
+       width:min(430px,92vw);box-shadow:0 10px 40px #0008}
+ h1{font-size:17px;margin:0 0 4px;font-weight:600}
+ p.hint{margin:0 0 18px;color:#8b93a1;font-size:13px}
+ label{display:block;font-size:13px;color:#9aa3b2;margin:12px 0 6px}
+ input{width:100%;box-sizing:border-box;padding:11px 13px;border-radius:9px;border:1px solid #2b3140;
+       background:#0f1218;color:#e8e8ea;font-size:15px;letter-spacing:.5px}
+ input:focus{outline:2px solid #3b6ef6;outline-offset:1px;border-color:#3b6ef6}
+ button{margin-top:14px;width:100%;padding:11px;border:0;border-radius:9px;background:#3b6ef6;
+        color:#fff;font-size:15px;font-weight:600;cursor:pointer}
+ button:disabled{background:#2b3140;color:#7c8698;cursor:default}
+ .step{display:none}.step.on{display:block}
+ #capwrap{margin-top:14px;min-height:60px}
+ #msg{margin-top:14px;font-size:13px;min-height:20px;color:#9aa3b2;word-break:break-all}
+ #msg.err{color:#ff7b72}
+ #diag{margin-top:16px;font:11px/1.5 ui-monospace,Consolas,monospace;color:#5d6675;
+       white-space:pre-wrap;max-height:150px;overflow:auto;border-top:1px solid #232833;padding-top:10px}
+</style>
 <div class="card">
-  <h1>用豆包 App 扫码登录</h1>
-  <img id="qr" src="/login/qr?format=png&t=__T__" alt="二维码">
-  <div class="s" id="s">等待扫码…（二维码约 60 秒过期，过期自动刷新）</div>
+  <h1>登录豆包</h1>
+  <p class="hint">手机号 + 短信验证码。需要滑块时在下面直接拖，会话会存到服务器上。</p>
+
+  <div class="step on" id="s1">
+    <label for="mobile">手机号</label>
+    <input id="mobile" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="tel">
+    <button id="b1">获取验证码</button>
+  </div>
+
+  <div class="step" id="s2">
+    <div id="capwrap"></div>
+    <div class="step" id="s2b">
+      <label for="code">短信验证码</label>
+      <input id="code" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="one-time-code">
+      <button id="b2">登录</button>
+    </div>
+  </div>
+
+  <div class="step" id="s3">
+    <p class="hint" style="color:#3fb950;margin:0">✅ 登录成功，会话已保存到服务器。</p>
+    <p class="hint" id="done-hint"></p>
+  </div>
+
+  <div id="msg"></div>
+  <div id="diag"></div>
 </div>
 <script>
- let ticket = "", tries = 0;
- async function tick(){
-   const r = await fetch('/login/status' + (ticket ? '?ticket=' + encodeURIComponent(ticket) : ''));
-   const j = await r.json();
-   if (j.ticket && j.ticket !== ticket){ ticket = j.ticket; }
-   if (j.status === 'expired' || j.reload){
-     tries++; if (tries > 8){ document.getElementById('s').textContent = '多次过期，请刷新页面'; return; }
-     document.getElementById('qr').src = '/login/qr?format=png&t=' + Date.now();
-   }
-   document.getElementById('s').textContent = j.message || j.status;
-   if (j.status === 'confirmed'){
-     document.getElementById('s').textContent = '登录成功，正在保存会话…';
-     return;
-   }
-   setTimeout(tick, 1800);
- }
- tick();
+const $ = id => document.getElementById(id);
+const msg = (t, bad) => { const m=$('msg'); m.textContent=t||''; m.className = bad?'err':''; };
+const diag = t => { const d=$('diag'); d.textContent = (d.textContent + t + '\n').slice(-4000); };
+const show = id => { document.querySelectorAll('.step').forEach(e=>e.classList.remove('on')); $(id).classList.add('on'); };
+
+async function post(url, body){
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body||{})});
+  let j; try { j = await r.json(); } catch(e){ j = {ok:false, message:'bad response '+r.status}; }
+  if(!r.ok) j.ok = false;
+  return j;
+}
+
+let confTried = false;
+
+function loadSdk(cb){
+  if (window.initVerifyCenter || window.renderCaptcha) return cb(true);
+  const s = document.createElement('script');
+  s.src = $('captchaCdn').value;
+  s.onload = () => { diag('captcha.js loaded'); cb(true); };
+  s.onerror = () => { diag('captcha.js FAILED to load'); cb(false); };
+  document.head.appendChild(s);
+}
+
+function renderCaptcha(conf){
+  const options = { verify_data: conf, aid: 497858, region: 'cn', language: 'zh' };
+  const success = res => {
+    diag('successCb: ' + JSON.stringify(res).slice(0,300));
+    let ticket = '';
+    try {
+      if (typeof res === 'string') ticket = res;
+      else ticket = res.verify_ticket || res.ticket || (res.data && (res.data.verify_ticket||res.data.ticket)) || '';
+    } catch(e) {}
+    if (ticket) submitTicket(ticket); else msg('滑块通过但没拿到 ticket，看下面的诊断', true);
+  };
+  const closeCb = () => diag('closeCb fired');
+  const payload = { captchaOptions: { successCb: success, closeCb: closeCb }, successCb: success, closeCb: closeCb };
+
+  let vc = null;
+  try { if (window.initVerifyCenter) vc = window.initVerifyCenter(options); }
+  catch(e) { diag('initVerifyCenter threw: ' + e.message); }
+
+  try {
+    if (vc && typeof vc.renderCaptcha === 'function') { diag('vc.renderCaptcha'); vc.renderCaptcha(payload); return true; }
+    if (vc && typeof vc.render === 'function')       { diag('vc.render');        vc.render(payload);        return true; }
+    if (window.renderCaptcha)                        { diag('window.renderCaptcha');
+        window.renderCaptcha(Object.assign({}, payload, options, {container: $('capwrap')})); return true; }
+  } catch(e) { diag('render threw: ' + e.message); }
+  diag('no usable render entry point on the SDK');
+  return false;
+}
+
+async function submitTicket(ticket){
+  msg('滑块已通过，正在发送短信…');
+  const j = await post('/login/verify', {ticket});
+  if (j.ok) { msg(j.message || '验证码已发送'); show('s2'); $('s2b').classList.add('on'); }
+  else if (j.stage === 'captcha' && j.attempt) { msg(j.message || '滑块未通过，请重试', true); confTried=false; startCaptcha(j.attempt.verify_conf); }
+  else msg(j.message || '发送失败', true);
+}
+
+function startCaptcha(conf){
+  show('s2');
+  if (!conf) { msg('上游没有返回滑块参数', true); return; }
+  loadSdk(ok => {
+    if (!ok) { msg('滑块组件加载失败（检查网络/代理）', true); return; }
+    $('capwrap').innerHTML = '';
+    const done = renderCaptcha(conf);
+    if (!done) msg('滑块组件初始化失败，诊断见下', true);
+  });
+}
+
+$('b1').onclick = async () => {
+  const mobile = $('mobile').value.trim();
+  if (!/^\d{11}$/.test(mobile)) { msg('请输入 11 位手机号', true); return; }
+  $('b1').disabled = true; msg('正在请求验证码…');
+  const j = await post('/login/start', {mobile});
+  $('b1').disabled = false;
+  if (!j.ok) { msg(j.message || '请求失败', true); return; }
+  if (j.stage === 'captcha') { msg(j.message || '需要滑块验证'); startCaptcha(j.attempt && j.attempt.verify_conf); }
+  else { msg(j.message || '验证码已发送'); show('s2'); $('s2b').classList.add('on'); }
+};
+
+$('b2').onclick = async () => {
+  const code = $('code').value.trim();
+  if (!/^\d{4,8}$/.test(code)) { msg('请输入短信验证码', true); return; }
+  $('b2').disabled = true; msg('正在登录…');
+  const j = await post('/login/code', {code});
+  $('b2').disabled = false;
+  if (j.ok) { show('s3'); $('done-hint').textContent = '现在可以关闭本页，回到终端继续。'; }
+  else msg(j.message || '登录失败', true);
+};
+
+diag('ready');
 </script>
+<input type="hidden" id="captchaCdn" value="__CDN__">
 """
 
 
@@ -272,7 +400,10 @@ class Handler(BaseHTTPRequestHandler):
             if not self._authed_or_loopback():
                 return self._json(401, {"error": {"message": "invalid api key", "type": "auth"}})
             if path == "/login":
-                html = LOGIN_PAGE.replace("__T__", str(int(time.time()))).encode("utf-8")
+                from .login_flow import CAPTCHA_CDN
+
+                html = (LOGIN_PAGE.replace("__CDN__", CAPTCHA_CDN)
+                        .replace("__T__", str(int(time.time())))).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(html)))
@@ -304,6 +435,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?")[0].rstrip("/") or "/"
+        if path.startswith("/login/"):
+            if not self._authed_or_loopback():
+                return self._json(401, {"error": {"message": "invalid api key", "type": "auth"}})
+            return self._login_post(path)
         if not self._require_auth():
             return
         if path != "/v1/chat/completions":
@@ -314,6 +449,46 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             return self._json(400, {"error": {"message": "bad json: %s" % e, "type": "bad_request"}})
         self._chat(body)
+
+    # -- phone + SMS login (slider is solved in the user's browser) --------- #
+    def _login_post(self, path: str) -> None:
+        from .login_flow import LoginError
+
+        try:
+            length = int(self.headers.get("content-length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except Exception as e:
+            return self._json(400, {"ok": False, "message": "bad json: %s" % e})
+
+        flow = get_login_flow()
+        try:
+            if path == "/login/start":
+                result = flow.start(str(body.get("mobile") or ""))
+            elif path == "/login/verify":
+                result = flow.solve(str(body.get("ticket") or ""))
+            elif path == "/login/code":
+                result = flow.submit_code(str(body.get("code") or ""))
+            else:
+                return self._json(404, {"ok": False, "message": "not found: %s" % path})
+        except LoginError as e:
+            return self._json(200, {"ok": False, "message": str(e)})
+        except Exception as e:  # network etc.
+            return self._json(200, {"ok": False, "message": "upstream error: %s" % e})
+
+        if result.get("stage") == "done":
+            # hand the live session to the API client and persist it
+            client = get_client()
+            client.session.cookies.update(flow.session.cookies)
+            try:
+                client.session.save()
+            except Exception:
+                pass
+            http = getattr(client, "http", None)
+            if http is not None:
+                http.cookies.update(flow.session.cookies)
+            STATE["client"] = client
+            LOGIN_STATE["flow"] = None
+        self._json(200, {"ok": True, **result})
 
     # -- chat ------------------------------------------------------------ #
     def _chat(self, body: dict[str, Any]) -> None:
