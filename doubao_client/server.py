@@ -183,14 +183,28 @@ function renderVerifyWidget(conf){
   } catch(e) { diag('initVerifyCenter threw: ' + e.message); }
 
   const tryCall = (label, fn) => {
-    try { fn(); diag(label + ' ok'); return true; }
-    catch(e) { diag(label + ' threw: ' + e.message); return false; }
+    try {
+      const r = fn();
+      if (r && typeof r.then === 'function') {
+        // renderCaptcha is async: a sync try/catch cannot see its failure, and
+        // an unhandled rejection just looks like "nothing happened".
+        diag(label + ' -> promise');
+        r.then(v => diag(label + ' resolved: ' + JSON.stringify(v || null).slice(0, 240)),
+               e => diag(label + ' REJECTED: ' + (e && (e.message || e.stack || e))))
+         .then(() => setTimeout(reportDom, 600));
+        return true;
+      }
+      diag(label + ' ok'); return true;
+    } catch(e) { diag(label + ' threw: ' + e.message); return false; }
   };
-  if (vc && typeof vc.render === 'function' && tryCall('vc.render', () => vc.render(withBox))) { reportDom(); return true; }
-  if (vc && typeof vc.renderCaptcha === 'function' && tryCall('vc.renderCaptcha', () => vc.renderCaptcha(withBox))) { reportDom(); return true; }
-  if (vc && typeof vc.init === 'function' && tryCall('vc.init', () => vc.init(withBox))) { reportDom(); return true; }
+  // order matters: renderCaptcha is the documented entry; render/myVerify are fallbacks
+  if (vc && typeof vc.renderCaptcha === 'function' && tryCall('vc.renderCaptcha', () => vc.renderCaptcha(withBox))) return true;
+  if (vc && vc.myVerify && typeof vc.myVerify.renderCaptcha === 'function'
+      && tryCall('vc.myVerify.renderCaptcha', () => vc.myVerify.renderCaptcha(withBox))) return true;
+  if (vc && typeof vc.render === 'function' && tryCall('vc.render', () => vc.render(withBox))) { return true; }
+  if (vc && typeof vc.init === 'function' && tryCall('vc.init', () => vc.init(withBox))) { return true; }
   if (window.renderCaptcha && tryCall('window.renderCaptcha',
-        () => window.renderCaptcha(Object.assign({}, withBox, options)))) { reportDom(); return true; }
+        () => window.renderCaptcha(Object.assign({}, withBox, options)))) { return true; }
   diag('no usable render entry point');
   return false;
 }
