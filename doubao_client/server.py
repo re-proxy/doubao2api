@@ -127,7 +127,10 @@ async function post(url, body){
 let confTried = false;
 
 function loadSdk(cb){
-  if (window.initVerifyCenter || window.renderCaptcha) return cb(true);
+  // Only the SDK's own marker counts. Checking window.renderCaptcha was a bug:
+  // this page defines a function of that name, so the check passed before the
+  // script had loaded and we ended up calling ourselves (infinite recursion).
+  if (window.initVerifyCenter) return cb(true);
   const s = document.createElement('script');
   s.src = $('captchaCdn').value;
   s.onload = () => { diag('captcha.js loaded'); cb(true); };
@@ -135,7 +138,9 @@ function loadSdk(cb){
   document.head.appendChild(s);
 }
 
-function renderCaptcha(conf){
+// Named differently from the vendor global on purpose: a top-level
+// `function renderCaptcha` would shadow window.renderCaptcha.
+function renderVerifyWidget(conf){
   if (confTried) { diag('render already attempted; not retrying'); return false; }
   confTried = true;
   let data = null;
@@ -195,7 +200,7 @@ function startCaptcha(conf){
   loadSdk(ok => {
     if (!ok) { msg('滑块组件加载失败（检查网络/代理）', true); return; }
     $('capwrap').innerHTML = '';
-    const done = renderCaptcha(conf);
+    const done = renderVerifyWidget(conf);
     if (!done) msg('滑块组件初始化失败，诊断见下', true);
   });
 }
