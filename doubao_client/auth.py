@@ -713,7 +713,9 @@ def _cookies_from_curl(target: dict[str, str], text: str) -> int:
         if "=" in payload:
             _merge_cookie_string(target, payload)
             found += 1
-    return len(target) - before if found else 0
+    # Count matches, not jar growth: re-importing the same cookies into a session
+    # that already holds them adds nothing, which used to look like a failure.
+    return found
 
 
 def looks_like_curl(text: str) -> bool:
