@@ -18,7 +18,7 @@ python -m doubao_client doctor          # 加 --live 会真发一次请求（占
 ```
 doubao2api-client doctor
 
-  [OK  ] session   device_id=7652757917228200566 cookies=3 sessionid=no
+  [OK  ] session   device_id=example-device-id cookies=3 sessionid=no
   [OK  ] sdk       webmssdk.js (161437 bytes, sha256 5aaa18162d5a028c…)
   [OK  ] signing   X-Bogus f8GusW4Bdgk0ZGKc
 ```
