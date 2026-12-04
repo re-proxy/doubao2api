@@ -160,10 +160,18 @@ function renderVerifyWidget(conf){
     let ticket = '';
     try {
       if (typeof res === 'string') ticket = res;
-      else ticket = res.verify_ticket || res.ticket || res.verifyTicket
+      else if (res) ticket = res.verify_ticket || res.ticket || res.verifyTicket
                     || (res.data && (res.data.verify_ticket || res.data.ticket)) || '';
     } catch(e) {}
-    if (ticket) submitTicket(ticket); else msg('滑块通过但没拿到 ticket，看下面的诊断', true);
+    // The callback only says "verified"; the ticket to send back is the one the
+    // challenge handed out (verify_center_decision_conf.verify_ticket).
+    if (!ticket && data && data.verify_ticket) {
+      ticket = data.verify_ticket;
+      diag('no ticket in callback -> using the challenge ticket');
+    }
+    if (!ticket) { try { ticket = window.getCaptchaWebId && '' || ''; } catch(e) {} }
+    if (ticket) submitTicket(ticket);
+    else msg('滑块通过但没拿到 ticket，看下面的诊断', true);
   };
   const closeCb = () => diag('closeCb fired');
   const payload = { captchaOptions: { successCb: success, closeCb: closeCb }, successCb: success, closeCb: closeCb };
