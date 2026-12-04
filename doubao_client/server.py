@@ -136,30 +136,45 @@ function loadSdk(cb){
 }
 
 function renderCaptcha(conf){
-  const options = { verify_data: conf, aid: 497858, region: 'cn', language: 'zh' };
+  if (confTried) { diag('render already attempted; not retrying'); return false; }
+  confTried = true;
+  let data = null;
+  try { data = typeof conf === 'string' ? JSON.parse(conf) : conf; } catch(e) { diag('conf is not json: '+e.message); }
+  const options = { verify_data: conf, verifyData: data, aid: (data && data.aid) || 497858,
+                    region: 'cn', language: 'zh' };
   const success = res => {
-    diag('successCb: ' + JSON.stringify(res).slice(0,300));
+    diag('successCb: ' + JSON.stringify(res).slice(0,400));
     let ticket = '';
     try {
       if (typeof res === 'string') ticket = res;
-      else ticket = res.verify_ticket || res.ticket || (res.data && (res.data.verify_ticket||res.data.ticket)) || '';
+      else ticket = res.verify_ticket || res.ticket || res.verifyTicket
+                    || (res.data && (res.data.verify_ticket || res.data.ticket)) || '';
     } catch(e) {}
     if (ticket) submitTicket(ticket); else msg('滑块通过但没拿到 ticket，看下面的诊断', true);
   };
   const closeCb = () => diag('closeCb fired');
   const payload = { captchaOptions: { successCb: success, closeCb: closeCb }, successCb: success, closeCb: closeCb };
 
-  let vc = null;
-  try { if (window.initVerifyCenter) vc = window.initVerifyCenter(options); }
-  catch(e) { diag('initVerifyCenter threw: ' + e.message); }
+  diag('globals: ' + ['initVerifyCenter','initVerifyOptions','renderCaptcha','verifySDK','SMS','autoRender']
+        .filter(k => typeof window[k] !== 'undefined').join(','));
+  if (window.verifySDK) diag('verifySDK keys: ' + Object.keys(window.verifySDK).join(','));
 
+  let vc = null;
   try {
-    if (vc && typeof vc.renderCaptcha === 'function') { diag('vc.renderCaptcha'); vc.renderCaptcha(payload); return true; }
-    if (vc && typeof vc.render === 'function')       { diag('vc.render');        vc.render(payload);        return true; }
-    if (window.renderCaptcha)                        { diag('window.renderCaptcha');
-        window.renderCaptcha(Object.assign({}, payload, options, {container: $('capwrap')})); return true; }
-  } catch(e) { diag('render threw: ' + e.message); }
-  diag('no usable render entry point on the SDK');
+    if (window.initVerifyCenter) vc = window.initVerifyCenter(options);
+    if (vc) diag('initVerifyCenter -> ' + (typeof vc) + ' keys: ' + Object.keys(vc || {}).join(','));
+  } catch(e) { diag('initVerifyCenter threw: ' + e.message); }
+
+  const tryCall = (label, fn) => {
+    try { fn(); diag(label + ' ok'); return true; }
+    catch(e) { diag(label + ' threw: ' + e.message); return false; }
+  };
+  if (vc && typeof vc.render === 'function' && tryCall('vc.render', () => vc.render(payload))) return true;
+  if (vc && typeof vc.renderCaptcha === 'function' && tryCall('vc.renderCaptcha', () => vc.renderCaptcha(payload))) return true;
+  if (vc && typeof vc.init === 'function' && tryCall('vc.init', () => vc.init(payload))) return true;
+  if (window.renderCaptcha && tryCall('window.renderCaptcha',
+        () => window.renderCaptcha(Object.assign({}, payload, options, {container: $('capwrap')})))) return true;
+  diag('no usable render entry point');
   return false;
 }
 
