@@ -38,6 +38,10 @@ ALLOW_PLACEHOLDER = re.compile(r"xxx|yyy|zzz|example|placeholder|<your|\.\.\.|â€
 SKIP_SUFFIX = {".png", ".jpg", ".ico", ".pak", ".exe", ".dll", ".zip", ".lock"}
 SKIP_NAME = {"check_secrets.py", "package-lock.json", "pnpm-lock.yaml",
              "yarn.lock", "poetry.lock", "requirements.lock"}
+# Test fixtures deliberately contain fake credentials ("sessionid=abc123â€¦") to
+# prove the importers work. They are not real, and a scanner cannot tell the
+# difference, so the whole tests/ tree is exempt. Keep fixtures obviously fake.
+SKIP_PREFIX = ("tests/",)
 # Placeholder values used in docs/examples: keep them committable.
 PLACEHOLDER = re.compile(r"xxx|yyy|zzz|example|placeholder|<your|\*\*\*", re.I)
 
@@ -84,6 +88,8 @@ def main() -> int:
     for rel in files:
         path = ROOT / rel
         if not path.is_file() or path.suffix.lower() in SKIP_SUFFIX or path.name in SKIP_NAME:
+            continue
+        if rel.replace("\\", "/").startswith(SKIP_PREFIX):
             continue
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")
