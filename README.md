@@ -72,14 +72,34 @@
 
 ```bash
 docker build -t doubao2api-client .
-# 签名 SDK 不随仓库分发，从你自己的客户端副本解出来再挂进去
-python tools/extract_assets.py
+# 签名 SDK 不随仓库分发（字节的混淆代码，且随版本轮换），
+# 构建时从官方安装包现场解出来再挂进去：
+python tools/fetch_sdk.py --version 2.37.18     # 下载 + 解包 + 校验，约 5 分钟
 docker run -d -p 9090:9090 \
   -v "$PWD/signer/vendor:/app/signer/vendor:ro" \
   -v "$PWD/data:/data" \
   -e DOUBAO_API_KEY=your-key \
   doubao2api-client
 ```
+
+### 签名 SDK 的获取与轮换
+
+SDK 是**版本化资产**，钉死会静默失效，所以做成可重新生成：
+
+| 命令 | 作用 |
+| --- | --- |
+| `python tools/fetch_sdk.py --version 2.37.18` | 从官方 CDN 下安装包 → PE 资源 → zstd → tar → `biz.pak` → SDK，校验 sha256 |
+| `python tools/fetch_sdk.py --local <installer.exe>` | 用你手上已有的安装包（离线/更快） |
+| `python tools/fetch_sdk.py --check` | 重跑签名自检：SDK 还能出 `X-Bogus` 吗 |
+| `python tools/fetch_sdk.py --list` | 只列出候选条目，不写文件 |
+
+**没有**公开的"最新版本"接口（实测：`/download` 是 SPA，`/latest.json`、`/manifest.json` 均 404，
+`update.exe` / `Doubao.dll` 里也没有客户端自更新 URL）。版本号只能从官方下载页或已装客户端拿。
+所以轮换靠**检测**而不是靠猜：定期跑 `--check`，一旦签名失败就 bump 版本重取。
+
+实测（2.37.18 官方安装包，815 MB）：`.rsrc` @0x3ff000 → zstd 帧 @0xa3f098 →
+`local_webcontents/biz/biz.pak`（187.7 MB）→ 10,030 条 → SDK 条目 5943 / 161,437 B /
+sha256 `5aaa1816…adc8c`，与仓库外独立解包结果一致。
 
 容器里登录：浏览器打开 `http://<host>:9090/login?key=your-key`（`?key=` 只在设置了
 `DOUBAO_API_KEY` 时生效，用于跨主机访问登录页；本机回环访问不需要）。

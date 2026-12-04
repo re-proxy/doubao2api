@@ -3,6 +3,21 @@
 > 快照时间：**2026-12-04 15:00 (+08)** ｜ 目标部署形态：**远程 Docker / 无头 Linux**
 > 本文件用于跨会话接力：先读这里，再读 `README.md` 与 `docs/CLIENT_PROTOCOL.md`。
 
+## 签名 SDK：不内置进仓库，但一条命令可从官方包重建
+
+* **不内置**的原因：那是字节的混淆代码（公开仓库分发有授权风险），而且它**随版本轮换**，
+  钉死的副本会在某次更新后静默失效。
+* **官方更新接口**：探过了，**没有**客户端版本 API——
+  `/download` 是 SPA、`/latest.json` 与 `/manifest.json` 均 404、
+  `update.exe`（只有证书 URL）和 `Doubao.dll`（`check_update` 命中全是 Chromium 扩展那套）里
+  都没有客户端自更新地址。只有按版本号拼的 CDN 路径，且仍在线（HEAD 200）。
+* **可重建**：`python tools/fetch_sdk.py --version <ver>` 走
+  `installer → PE .rsrc → zstd → tar → biz.pak → SDK`，带 sha256 校验。
+  已用 815 MB 官方安装包端到端验证，产出 `5aaa1816…adc8c`（条目 5943 / 161,437 B），
+  与独立解包结果逐字节一致。
+* **轮换检测**：`python tools/fetch_sdk.py --check` 重跑签名自检；签名失败即说明 SDK 换代，
+  bump 版本重取即可，其余代码不用动。
+
 ## 部署前提（重要，之前搞错过）
 
 这套东西跑在**远程 Docker** 里：没有桌面、没有浏览器、没有 GUI。

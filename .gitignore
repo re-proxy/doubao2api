@@ -58,3 +58,6 @@ tests/_tmp/
 # probe artefacts
 captcha_probe.js
 edge_*.txt
+
+# scratch space for tools/fetch_sdk.py
+build/sdk-work/
