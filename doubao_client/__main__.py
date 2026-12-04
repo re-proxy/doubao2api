@@ -97,6 +97,32 @@ def _cmd_harden(args: argparse.Namespace) -> int:
     return 1
 
 
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    """Check every dependency and print what to do about the broken one."""
+    from .client import DoubaoClient
+
+    cli = DoubaoClient(Session.load(args.session))
+    try:
+        report = cli.diagnose(live=args.live)
+    finally:
+        cli.close()
+
+    print("doubao2api-client doctor\n")
+    for c in report["checks"]:
+        mark = "OK  " if c["ok"] else "FAIL"
+        print("  [%s] %-9s %s" % (mark, c["check"], c["detail"]))
+        if not c["ok"] and c["fix"]:
+            print("           -> %s" % c["fix"])
+    print()
+    if report["ok"]:
+        print("all checks passed")
+        if not args.live:
+            print("add --live to send one real request (costs a request against the rate limit)")
+        return 0
+    print("something is broken; fix the FAIL lines above, then re-run this command")
+    return 1
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     from .server import serve
 
@@ -151,6 +177,10 @@ def main(argv: list[str] | None = None) -> int:
 
     ph = sub.add_parser("harden", help="restrict the session file to your account")
     ph.set_defaults(func=_cmd_harden)
+
+    pd = sub.add_parser("doctor", help="check SDK / signing / session and say what to fix")
+    pd.add_argument("--live", action="store_true", help="also send one real request")
+    pd.set_defaults(func=_cmd_doctor)
 
     args = p.parse_args(argv)
     return int(args.func(args) or 0)

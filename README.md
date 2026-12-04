@@ -221,12 +221,26 @@ STATUS.md         当前状态与接力清单
 
 代价：客户端只把 `X-Bogus` 暴露成 API，`a_bogus` 需要网页侧胶水，目前不生成（详见 `docs/CLIENT_PROTOCOL.md` §3）。
 
+## 出故障了
+
+先跑 `python -m doubao_client doctor`（加 `--live` 会真发一次请求）。
+
+最关键的一条判断：上游 `710022002` 有两种成因，处理方式相反——
+**冷启动后的第一个请求就被拒 = 签名 SDK 过期，要重建**；
+**连续请求之后被拒 = 突发限流，等约 63 分钟**。
+`hint` 字段会直接告诉你属于哪种，完整对照表见 **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)**。
+
+```bash
+python tools/fetch_sdk.py --check      # 签名自检：SDK 还能用吗
+python tools/fetch_sdk.py --version <新版本> --force   # 重建
+```
+
 ## 隐私与数据
 
 登录态**只落在本地**，且默认只有你自己能读：`.doubao_session.json`（Cookie + 设备身份）以 `0600` 写入，
 Windows 上再用 `icacls` 去掉继承、只授权当前账户。仓库里不含任何真实凭据——`.gitignore` 覆盖了
 会话文件、Cookie、二维码、`.env`、私钥等；日志只记 `方法 + 路径 + 状态码`，**丢弃查询串**；
-扫码页与登录接口**只允许回环地址**访问。
+登录页与登录接口**只允许回环地址**（跨主机需 `?key=`）。
 
 出网只有三处：`www.doubao.com`（业务）、`ttwid.bytedance.com`（`ttwid` 兜底）、`127.0.0.1`（本地签名侧车）。
 没有遥测，没有更新检查。完整数据地图与自查命令见 **[docs/PRIVACY.md](docs/PRIVACY.md)**。

@@ -533,7 +533,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = cli.chat(prompt, need_deep_think=need, conversation_id=conv, bot_id=bot)
             except DoubaoError as e:
                 return self._json(503 if isinstance(e, (NotLoggedIn, RiskControl)) else 502,
-                                  {"error": {"message": str(e), "type": e.kind, "code": e.code}})
+                                  {"error": e.as_dict()})
             message: dict[str, Any] = {"role": "assistant", "content": result.text}
             if result.thinking:
                 message["reasoning_content"] = result.thinking
@@ -571,7 +571,7 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             return
         except DoubaoError as e:
-            self.wfile.write(_sse({"error": {"message": str(e), "type": e.kind, "code": e.code}}))
+            self.wfile.write(_sse({"error": e.as_dict()}))
         finally:
             try:
                 self.wfile.write(b"data: [DONE]\n\n")

@@ -33,22 +33,46 @@ BOOTSTRAP_PAGE = params.BASE_URL + "/chat/"
 
 
 class DoubaoError(RuntimeError):
+    """A failure the caller can act on.
+
+    `kind` is a stable machine-readable class; `hint` is what a human should do
+    next. Every raise site fills both, because the interesting failure modes here
+    look alike from the outside: a stale signature SDK and a rate limit are both
+    "710022002" to the upstream, but they need opposite responses.
+    """
+
     def __init__(self, message: str, *, code: int = 0, kind: str = "error",
-                 upstream: dict[str, Any] | None = None) -> None:
+                 hint: str = "", upstream: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.kind = kind
+        self.hint = hint
         self.upstream = upstream or {}
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"type": self.kind, "code": self.code,
+                "message": str(self), "hint": self.hint}
 
 
 class NotLoggedIn(DoubaoError):
     def __init__(self, message: str = "not logged in", **kw: Any) -> None:
-        super().__init__(message, kind="not_logged_in", **kw)
+        kw.setdefault("kind", "not_logged_in")
+        kw.setdefault("hint", "open the login page (python -m doubao_client serve, "
+                              "then /login) or import cookies")
+        super().__init__(message, **kw)
 
 
 class RiskControl(DoubaoError):
     def __init__(self, message: str = "risk control triggered", **kw: Any) -> None:
-        super().__init__(message, kind="risk_control", **kw)
+        kw.setdefault("kind", "risk_control")
+        super().__init__(message, **kw)
+
+
+class SignerBroken(DoubaoError):
+    def __init__(self, message: str = "signing sidecar unavailable", **kw: Any) -> None:
+        kw.setdefault("kind", "signer_broken")
+        kw.setdefault("hint", "run: python -m doubao_client doctor")
+        super().__init__(message, **kw)
 
 
 def _iter_lines_utf8(resp: "requests.Response") -> Iterator[str]:
@@ -88,6 +112,11 @@ class DoubaoClient:
         self.min_interval = float(os.environ.get("DOUBAO_MIN_INTERVAL", "1.0"))
         self._last_call = 0.0
         self._throttle_lock = threading.Lock()
+        # Failure bookkeeping, used to tell a burst limit apart from a stale SDK.
+        self._total = 0
+        self._consecutive_failures = 0
+        self._last_success = 0.0
+        self._first_request_at = 0.0
         self.http = requests.Session()
         self.http.headers.update(params.common_headers(self.session))
         if self.session.cookies:
@@ -195,7 +224,14 @@ class DoubaoClient:
             else:
                 self.bootstrap()
             self._throttle()
-            url, headers = self._signed(path, raw)
+            self._total += 1
+            try:
+                url, headers = self._signed(path, raw)
+            except SignerUnavailable as e:
+                raise SignerBroken(
+                    "cannot sign the request: %s" % e,
+                    hint="the signing sidecar is down or the SDK file is missing; "
+                         "run: python -m doubao_client doctor") from e
             resp = self.http.post(url, data=raw.encode("utf-8"), headers=headers,
                                   timeout=self.timeout, stream=True)
             ctype = resp.headers.get("content-type", "")
@@ -219,6 +255,8 @@ class DoubaoClient:
                         raise self.last_error
                     yield ev
                     if ev.is_final:
+                        self._last_success = time.time()
+                        self._consecutive_failures = 0
                         break
             finally:
                 resp.close()
@@ -226,8 +264,7 @@ class DoubaoClient:
                 return
             self.session.cookies.pop("ttwid", None)
 
-    @staticmethod
-    def _raise_for(status: int, text: str, code: int = 0) -> DoubaoError:
+    def _raise_for(self, status: int, text: str, code: int = 0) -> DoubaoError:
         if not code:
             try:
                 data = json.loads(text)
@@ -239,10 +276,35 @@ class DoubaoClient:
             return NotLoggedIn("upstream says the session is not logged in (code %s)" % (code or status),
                                code=code, upstream={"status": status, "body": text})
         if code in RISK_CONTROL_CODES:
-            return RiskControl("doubao risk control rejected the request (code %s)" % code,
-                               code=code, upstream={"status": status, "body": text})
+            return RiskControl(
+                "upstream rejected the request with risk control (code %s)" % code,
+                code=code,
+                hint=self._risk_control_hint(),
+                upstream={"status": status, "body": text})
         return DoubaoError("upstream error (HTTP %s, code %s): %s" % (status, code, text[:400]),
                            code=code, upstream={"status": status, "body": text})
+
+    def _risk_control_hint(self) -> str:
+        """710022002 means "no" but not why.
+
+        Two causes, opposite responses:
+          * burst limit  -> wait (measured: ~63 min), keep DOUBAO_MIN_INTERVAL up;
+          * stale SDK    -> the client shipped a new webmssdk; rebuild it.
+        Tell them apart by history: a brand-new process whose *first* request is
+        rejected cannot be rate limited, so the signature is the suspect.
+        """
+        now = time.time()
+        fresh = self._total <= 1
+        idle = self._last_success and (now - self._last_success) > 600
+        if fresh or idle:
+            return ("Likely a stale signing SDK, not a rate limit: this was the "
+                    "first request in a while and it was refused outright. "
+                    "Check with `python tools/fetch_sdk.py --check`; if it fails, "
+                    "rebuild via `python tools/fetch_sdk.py --version <new> --force`.")
+        return ("Likely the burst limit (per-IP, measured ~63 min to clear). "
+                "Raise DOUBAO_MIN_INTERVAL (e.g. 3) and back off. If it keeps "
+                "happening with a slow request rate, run "
+                "`python tools/fetch_sdk.py --check` to rule out a stale SDK.")
 
     # ------------------------------------------------------------------ #
     # chat
@@ -272,6 +334,73 @@ class DoubaoClient:
         out.text = "".join(texts)
         out.thinking = "".join(thinks)
         return out
+
+    # ------------------------------------------------------------------ #
+    # diagnostics
+    # ------------------------------------------------------------------ #
+    def diagnose(self, live: bool = False) -> dict[str, Any]:
+        """Walk every dependency and say which one is broken, in plain words.
+
+        Ordered cheapest-first so `doctor` is useful even on a box with no
+        network. Never raises: a failure is a finding, not an exception.
+        """
+        from .signer import SIDECAR, Signer
+
+        report: dict[str, Any] = {"checks": [], "ok": True}
+
+        def add(name: str, ok: bool, detail: str, fix: str = "") -> None:
+            report["checks"].append({"check": name, "ok": ok, "detail": detail, "fix": fix})
+            if not ok:
+                report["ok"] = False
+
+        # 1. session file
+        add("session", True, "device_id=%s cookies=%d sessionid=%s"
+            % (self.session.device_id, len(self.session.cookies),
+               "yes" if self.session.has_login() else "no"),
+            "" if self.session.has_login() else
+            "run `python -m doubao_client serve` and open /login, or import cookies")
+
+        # 2. vendored SDK
+        vendor = SIDECAR.parent / "vendor" / "webmssdk.js"
+        if vendor.exists():
+            import hashlib
+
+            digest = hashlib.sha256(vendor.read_bytes()).hexdigest()
+            add("sdk", True, "%s (%d bytes, sha256 %s…)"
+                % (vendor.name, vendor.stat().st_size, digest[:16]))
+        else:
+            add("sdk", False, "missing: %s" % vendor,
+                "python tools/fetch_sdk.py --version <ver>")
+
+        # 3. sidecar + one signature
+        if vendor.exists():
+            signer = Signer()
+            try:
+                signer.start()
+                sig = signer.sign("/samantha/chat/completion?aid=%s" % params.AID,
+                                  body="{}", method="POST",
+                                  ttwid=self.session.cookies.get("ttwid", ""))
+                got = [k for k in sig.headers if k.lower() == "x-bogus"]
+                add("signing", bool(got), "X-Bogus %s" % (sig.headers.get("X-Bogus", "")[:16] or "MISSING"),
+                    "" if got else "SDK present but not signing: rebuild it")
+            except Exception as e:
+                add("signing", False, str(e)[:200],
+                    "check `node signer/selftest.js`; node >= 18 and jsdom installed?")
+            finally:
+                signer.stop()
+
+        # 4. live probe (costs one upstream request)
+        if live:
+            if not self.session.has_login() and not self.session.cookies.get("ttwid"):
+                add("live", False, "skipped: no identity yet", "log in first")
+            else:
+                try:
+                    r = self.chat("ping", need_deep_think=0)
+                    add("live", True, "replied %d chars" % len(r.text))
+                except DoubaoError as e:
+                    add("live", False, "%s: %s" % (e.kind, str(e)[:150]), e.hint)
+
+        return report
 
     # ------------------------------------------------------------------ #
     # session health
