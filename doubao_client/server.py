@@ -159,6 +159,15 @@ function renderVerifyWidget(conf){
   };
   const closeCb = () => diag('closeCb fired');
   const payload = { captchaOptions: { successCb: success, closeCb: closeCb }, successCb: success, closeCb: closeCb };
+  const box = $('capwrap');
+  // The widget mounts into a container; different builds read it from different
+  // keys, so offer all of the plausible ones.
+  const withBox = Object.assign({}, payload, {
+    container: box, el: box, element: box, mountNode: box,
+    captchaOptions: Object.assign({}, payload.captchaOptions,
+                                  { container: box, el: box, element: box, mountNode: box }),
+  });
+  diag('capwrap before render: ' + box.childElementCount + ' children');
 
   diag('globals: ' + ['initVerifyCenter','initVerifyOptions','renderCaptcha','verifySDK','SMS','autoRender','closeCaptcha','getCaptchaWebId']
         .filter(k => typeof window[k] !== 'undefined').join(',') || 'none');
@@ -177,13 +186,26 @@ function renderVerifyWidget(conf){
     try { fn(); diag(label + ' ok'); return true; }
     catch(e) { diag(label + ' threw: ' + e.message); return false; }
   };
-  if (vc && typeof vc.render === 'function' && tryCall('vc.render', () => vc.render(payload))) return true;
-  if (vc && typeof vc.renderCaptcha === 'function' && tryCall('vc.renderCaptcha', () => vc.renderCaptcha(payload))) return true;
-  if (vc && typeof vc.init === 'function' && tryCall('vc.init', () => vc.init(payload))) return true;
+  if (vc && typeof vc.render === 'function' && tryCall('vc.render', () => vc.render(withBox))) { reportDom(); return true; }
+  if (vc && typeof vc.renderCaptcha === 'function' && tryCall('vc.renderCaptcha', () => vc.renderCaptcha(withBox))) { reportDom(); return true; }
+  if (vc && typeof vc.init === 'function' && tryCall('vc.init', () => vc.init(withBox))) { reportDom(); return true; }
   if (window.renderCaptcha && tryCall('window.renderCaptcha',
-        () => window.renderCaptcha(Object.assign({}, payload, options, {container: $('capwrap')})))) return true;
+        () => window.renderCaptcha(Object.assign({}, withBox, options)))) { reportDom(); return true; }
   diag('no usable render entry point');
   return false;
+}
+
+// Report where the widget actually landed: in our box, somewhere else in the
+// document, or nowhere. This is what tells us which container key it honoured.
+function reportDom(){
+  setTimeout(() => {
+    const box = $('capwrap');
+    const all = document.querySelectorAll('iframe, canvas, div[class*="captcha"], div[id*="captcha"]');
+    diag('capwrap after render: ' + box.childElementCount + ' children');
+    diag('captcha-ish nodes in document: ' + all.length
+         + (all.length ? ' first=' + (all[0].tagName + '.' + (all[0].className || all[0].id || '')).slice(0,60) : ''));
+    if (!box.childElementCount) msg('滑块容器是空的：组件把界面挂到别处了，看诊断', true);
+  }, 800);
 }
 
 async function submitTicket(ticket){
