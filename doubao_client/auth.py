@@ -700,6 +700,10 @@ def _cookies_from_curl(target: dict[str, str], text: str) -> int:
     """Merge cookies out of a pasted `curl ...` command. Returns how many names were added."""
     before = len(target)
     body = text.replace("\\\r\n", " ").replace("\\\n", " ")
+    # "Copy as cURL (cmd)" — what Firefox/Chrome on Windows produce — escapes
+    # quotes, %, &, | with a caret, so `-H ^"Cookie: a^%^7Cb^"` must be unwrapped
+    # before the header regexes can see it.
+    body = re.sub(r"\^(.)", r"\1", body)
     found = 0
     for rx in (_CURL_COOKIE_HEADER, _CURL_COOKIE_FLAG):
         m = rx.search(body)
@@ -714,7 +718,8 @@ def _cookies_from_curl(target: dict[str, str], text: str) -> int:
 
 def looks_like_curl(text: str) -> bool:
     head = text.lstrip()[:40].lower()
-    return head.startswith("curl ") or head.startswith("curl.exe ")
+    # Windows "Copy as cURL (cmd)" starts with `curl.exe`, not `curl`.
+    return head.startswith(("curl ", "curl.exe ", "curl\t"))
 
 
 def import_cookies(session: Session | None = None, *, cookie_string: str = "",
