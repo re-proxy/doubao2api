@@ -155,9 +155,12 @@ function renderCaptcha(conf){
   const closeCb = () => diag('closeCb fired');
   const payload = { captchaOptions: { successCb: success, closeCb: closeCb }, successCb: success, closeCb: closeCb };
 
-  diag('globals: ' + ['initVerifyCenter','initVerifyOptions','renderCaptcha','verifySDK','SMS','autoRender']
-        .filter(k => typeof window[k] !== 'undefined').join(','));
+  diag('globals: ' + ['initVerifyCenter','initVerifyOptions','renderCaptcha','verifySDK','SMS','autoRender','closeCaptcha','getCaptchaWebId']
+        .filter(k => typeof window[k] !== 'undefined').join(',') || 'none');
   if (window.verifySDK) diag('verifySDK keys: ' + Object.keys(window.verifySDK).join(','));
+  if (window.renderCaptcha) diag('renderCaptcha source: ' + String(window.renderCaptcha).slice(0, 260).replace(/\s+/g,' '));
+  diag('script src: ' + $('captchaCdn').value);
+  diag('scripts on page: ' + [...document.scripts].map(s=>s.src||'(inline)').join(' | ').slice(0,300));
 
   let vc = null;
   try {
