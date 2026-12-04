@@ -59,6 +59,31 @@
 
 所以真实使用请控制频率；服务端会把风控返回 503，并在 `error.code` 里带上游码，便于上层退避。
 
+## 运行依赖（没有 Chromium）
+
+| 需要 | 用途 | 体积 |
+| --- | --- | --- |
+| Python 3.10+ | 服务层（标准库）+ HTTP 客户端（`requests`） | 镜像内 ~50 MB |
+| Node ≥18 | 跑签名侧车 | 镜像内 ~60 MB |
+| `jsdom` | 纯 JS 的 DOM 实现，让客户端自带的 `webmssdk` 能在 Node 里跑 | 18.8 MB |
+
+**不需要**：Chromium、Playwright、Puppeteer、Selenium、Xvfb、noVNC、任何浏览器内核下载。
+`jsdom` 和 Playwright 的区别就在这儿——前者是 JS 写的 DOM 模拟器，后者要下一整个浏览器。
+
+```bash
+docker build -t doubao2api-client .
+# 签名 SDK 不随仓库分发，从你自己的客户端副本解出来再挂进去
+python tools/extract_assets.py
+docker run -d -p 9090:9090 \
+  -v "$PWD/signer/vendor:/app/signer/vendor:ro" \
+  -v "$PWD/data:/data" \
+  -e DOUBAO_API_KEY=your-key \
+  doubao2api-client
+```
+
+容器里登录：浏览器打开 `http://<host>:9090/login?key=your-key`（`?key=` 只在设置了
+`DOUBAO_API_KEY` 时生效，用于跨主机访问登录页；本机回环访问不需要）。
+
 ## 快速开始
 
 > 先看 `STATUS.md`：当前进度、卡在哪、冷却后按什么顺序继续验证。

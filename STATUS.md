@@ -6,8 +6,11 @@
 ## 部署前提（重要，之前搞错过）
 
 这套东西跑在**远程 Docker** 里：没有桌面、没有浏览器、没有 GUI。
-所以任何"在本地开个浏览器窗口"的方案都不成立（我一度写了 `browser_login.py`，
-那是桌面调试用的，**不是**部署路径）。
+所以任何"在本地开个浏览器窗口"的方案都不成立——那个 `browser_login.py` 已删除，
+它是仓库里唯一还需要 Chromium 内核的模块。
+
+**运行依赖只有：Python + `requests`、Node + `jsdom`（18.8 MB，纯 JS 的 DOM）。**
+没有 Chromium / Playwright / Puppeteer，镜像见 `Dockerfile`（node:22-slim + python3）。
 
 正确形态：**服务器拿挑战 → 滑块渲染在用户自己的浏览器里 → ticket 回传服务器 → 会话落在服务器上**。
 

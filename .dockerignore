@@ -1,0 +1,17 @@
+.git
+.gitignore
+node_modules
+signer/node_modules
+signer/.npmcache
+.browser-profile
+build
+__pycache__
+**/__pycache__
+*.pyc
+tests/_tmp
+.doubao_session.json
+*session*.json
+login_qr.png
+cookies*.txt
+docs
+tools/recon

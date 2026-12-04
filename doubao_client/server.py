@@ -318,11 +318,27 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- routes ---------------------------------------------------------- #
     def _authed_or_loopback(self) -> bool:
-        """Login endpoints: no bearer needed when the caller is on this machine."""
+        """Login endpoints: open on loopback, or with `?key=<api key>` from afar.
+
+        A browser cannot send a bearer header on a plain navigation, so when the
+        service runs in a container (browser is not on the same host) the login
+        page must be reachable another way. `?key=` carries the same secret in
+        the URL; it is only accepted when DOUBAO_API_KEY is actually set.
+        """
         if self._authorized():
             return True
         host = (self.client_address or ("",))[0]
-        return host in ("127.0.0.1", "::1", "localhost")
+        if host in ("127.0.0.1", "::1", "localhost"):
+            return True
+        if API_KEY and "?" in self.path:
+            query = self.path.split("?", 1)[1]
+            for part in query.split("&"):
+                if part.startswith("key="):
+                    from urllib.parse import unquote
+
+                    given = unquote(part[4:])
+                    return given == API_KEY or API_KEY == "any" and bool(given)
+        return False
 
     def _qr_image(self) -> None:
         from .auth import AuthError
