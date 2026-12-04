@@ -168,6 +168,29 @@ function renderVerifyWidget(conf){
     if (!ticket && data && data.verify_ticket) {
       ticket = data.verify_ticket;
       diag('no ticket in callback -> using the challenge ticket');
+      // Enumerate everything that could still be holding the real ticket, so one
+      // more round settles it instead of guessing again.
+      try {
+        const vc2 = window.__vc;
+        if (vc2) {
+          for (const holder of ['myVerify', 'myOptions']) {
+            const o = vc2[holder];
+            if (!o) continue;
+            diag(holder + ' keys: ' + Object.keys(o).join(','));
+            for (const k of Object.keys(o)) {
+              try {
+                const v = o[k];
+                if (typeof v === 'function') {
+                  const r = v.call(o);
+                  if (typeof r === 'string' && r.length > 8) diag(holder + '.' + k + '() -> ' + r.slice(0, 60));
+                } else if (typeof v === 'string' && /VTIDEF|verify/i.test(v)) {
+                  diag(holder + '.' + k + ' = ' + v.slice(0, 60));
+                }
+              } catch(e) {}
+            }
+          }
+        }
+      } catch(e) { diag('enumerate failed: ' + e.message); }
     }
     if (!ticket) { try { ticket = window.getCaptchaWebId && '' || ''; } catch(e) {} }
     if (ticket) submitTicket(ticket);
@@ -195,7 +218,7 @@ function renderVerifyWidget(conf){
   let vc = null;
   try {
     if (window.initVerifyCenter) vc = window.initVerifyCenter(options);
-    if (vc) diag('initVerifyCenter -> ' + (typeof vc) + ' keys: ' + Object.keys(vc || {}).join(','));
+    if (vc) { window.__vc = vc; diag('initVerifyCenter -> ' + (typeof vc) + ' keys: ' + Object.keys(vc || {}).join(',')); }
   } catch(e) { diag('initVerifyCenter threw: ' + e.message); }
 
   const tryCall = (label, fn) => {
