@@ -145,8 +145,16 @@ function renderVerifyWidget(conf){
   confTried = true;
   let data = null;
   try { data = typeof conf === 'string' ? JSON.parse(conf) : conf; } catch(e) { diag('conf is not json: '+e.message); }
-  const options = { verify_data: conf, verifyData: data, aid: (data && data.aid) || 497858,
-                    region: 'cn', language: 'zh' };
+  // aid must be an int and must live inside commonOptions: the SDK reads
+  // `options.commonOptions.aid` and rejects the render otherwise
+  // ("The parameter aid is required and of type int").
+  const AID = Number((data && data.aid) || 497858) || 497858;
+  const options = {
+    aid: AID,
+    commonOptions: { aid: AID, region: 'cn', language: 'zh' },
+    captchaOptions: { aid: AID },
+    verify_data: conf, verifyData: data, region: 'cn', language: 'zh',
+  };
   const success = res => {
     diag('successCb: ' + JSON.stringify(res).slice(0,400));
     let ticket = '';
@@ -162,9 +170,9 @@ function renderVerifyWidget(conf){
   const box = $('capwrap');
   // The widget mounts into a container; different builds read it from different
   // keys, so offer all of the plausible ones.
-  const withBox = Object.assign({}, payload, {
+  const withBox = Object.assign({}, payload, options, {
     container: box, el: box, element: box, mountNode: box,
-    captchaOptions: Object.assign({}, payload.captchaOptions,
+    captchaOptions: Object.assign({}, options.captchaOptions, payload.captchaOptions,
                                   { container: box, el: box, element: box, mountNode: box }),
   });
   diag('capwrap before render: ' + box.childElementCount + ' children');
