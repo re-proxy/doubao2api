@@ -40,10 +40,16 @@ def field_line(f):
     else:
         typ = TYPE_NAMES.get(f.type, str(f.type))
     opts = []
-    if f.options.map_entry:
-        opts.append("map_entry")
-    if f.proto3_optional:
-        opts.append("proto3_optional")
+    try:
+        if f.options.map_entry:
+            opts.append("map_entry")
+    except AttributeError:
+        pass
+    try:
+        if f.proto3_optional:
+            opts.append("proto3_optional")
+    except AttributeError:
+        pass
     o = (" [%s]" % ", ".join(opts)) if opts else ""
     return "  %s%s %s = %d%s;" % (label, typ, f.name, f.number, o)
 

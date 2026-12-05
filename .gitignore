@@ -76,3 +76,10 @@ cv*.txt
 # alternate session used while the main one is ACL-locked
 .test_session.json
 session_backup.json
+
+# generated proto dumps
+build/proto/
+# probe scratch
+pb*.txt
+pv*.txt
+pm.txt

@@ -17,6 +17,7 @@ from typing import Any, Iterable, Iterator
 
 import requests
 
+from . import block_protocol as bp
 from . import im_protocol as im
 from . import params, protocol
 from .session import Session
@@ -124,6 +125,8 @@ class DoubaoClient:
             self.http.cookies.update(self.session.cookies)
         self.last_error: DoubaoError | None = None
         self.last_conversation_id = ""
+        # negotiated by the server (VERSION event), 0 until known
+        self.proto_version = 0
 
     # ------------------------------------------------------------------ #
     # plumbing
@@ -220,7 +223,19 @@ class DoubaoClient:
                     images: Iterable[dict[str, Any]] = (), files: Iterable[dict[str, Any]] = (),
                     conversation_id: str = "", bot_id: str = "",
                     history: Iterable[tuple[str, str]] = (),
+                    proto_version: int = 0,
                     legacy: bool = False) -> Iterator[im.Delta]:
+        """Stream one turn.
+
+        ``proto_version`` asks the server for a stream generation:
+          0 = whatever the server announces (negotiated from a VERSION event)
+          1 = flat text deltas
+          2 = block list (this is what carries reasoning / search / suggestions)
+
+        In block mode the yielded items are :class:`block_protocol.BlockDelta`
+        (they have ``think``); in flat mode they are :class:`im_protocol.Delta`.
+        Callers should read attributes defensively — the HTTP layer does.
+        """
         if legacy:
             yield from self._legacy_stream(text, need_deep_think=need_deep_think,
                                            images=images, files=files,
@@ -231,6 +246,8 @@ class DoubaoClient:
                             bot_id=bot_id or im.DEFAULT_BOT_ID,
                             need_deep_think=need_deep_think,
                             images=images, files=files, history=history)
+        if proto_version:
+            body["option"]["proto_version"] = int(proto_version)
         raw = json.dumps(body, ensure_ascii=False)
         self._total += 1
         self._throttle()
@@ -251,7 +268,34 @@ class DoubaoClient:
             raise self._raise_for(resp.status_code, detail)
 
         try:
+            version = 0
             for frame in im.iter_frames(resp):
+                # The client learns the stream generation from the stream itself
+                # (a VERSION event) and switches its decoder from then on.
+                if frame.get("proto_version") is not None:
+                    try:
+                        version = int(frame["proto_version"])
+                    except Exception:
+                        version = 0
+                    self.proto_version = version
+                    yield bp.BlockDelta(kind="version", proto_version=version, raw=frame)
+                    continue
+
+                if version == int(bp.ProtoVersion.BLOCK) or bp._blocks_of(frame):
+                    delta_b = bp.decode_block_frame(frame, version)
+                    if delta_b.kind == "error":
+                        err = self._raise_for(200, delta_b.error_message,
+                                              code=delta_b.error_code)
+                        self.last_error = err
+                        raise err
+                    if delta_b.conversation_id:
+                        self.last_conversation_id = delta_b.conversation_id
+                    yield delta_b
+                    if delta_b.kind == "finish":
+                        self._last_success = time.time()
+                        self._consecutive_failures = 0
+                    continue
+
                 delta = im.decode(frame)
                 if delta.kind == "error":
                     err = self._raise_for(200, delta.error_message, code=delta.error_code)
