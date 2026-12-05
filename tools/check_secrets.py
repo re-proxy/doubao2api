@@ -98,8 +98,9 @@ def main() -> int:
         for lineno, line in enumerate(text.splitlines(), 1):
             if PLACEHOLDER.search(line):
                 continue
-            # bot_id is a public identifier, not a device id
-            if "bot_id" in line and "device_id" not in line:
+            # bot_id is a public identifier (same for every user), not a device id
+            lowered = line.lower()
+            if "bot_id" in lowered and "device_id" not in lowered:
                 continue
             for rx, label in PATTERNS:
                 if rx.search(line):
