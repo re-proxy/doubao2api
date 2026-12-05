@@ -16,7 +16,15 @@ from typing import Any
 
 BASE_URL = "https://www.doubao.com"
 
-CHAT_PATH = "/samantha/chat/completion"
+# The main chat endpoint (docs/CLIENT_PROTOCOL.md §0). The older
+# `/samantha/chat/completion` is a side endpoint: no multi-turn, no reasoning.
+CHAT_PATH = "/chat/completion"
+LEGACY_CHAT_PATH = "/samantha/chat/completion"
+
+# Identity bootstrap: only a ttwid issued by doubao itself is accepted; the
+# union register endpoint is a fallback for degraded networks.
+BOOTSTRAP_PAGE = BASE_URL + "/chat/"
+TTWID_REGISTER = "https://ttwid.bytedance.com/ttwid/union/register/"
 CHAT_ASYNC_PATH = "/samantha/chat/async/stream"
 CONVERSATION_HISTORY_PATH = "/samantha/chat/thread/history"
 FEEDBACK_PATH = "/samantha/chat/message/feedback"

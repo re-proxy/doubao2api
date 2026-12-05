@@ -78,6 +78,46 @@ data: {"end_type":2,"answer_finish_attr":{"has_suggest":true}}
 * `patch_object`：`1` = 正文块，`111` = TTS 文本（丢弃），`50` = ext 元数据；
 * 结束信号是 `end_type: 1`（不是 `[DONE]`）。
 
+### 多轮：必须重放历史（已实测）
+
+**`conversation_id` 不够。** 只带 `conversation_id` 续接时，模型会当全新对话——
+直接问它"我前面问了什么"，它会答"看不到更早的问题记录"。试过都不行：
+
+| 尝试 | 结果 |
+| --- | --- |
+| 只传 `conversation_id` | ❌ 无记忆 |
+| 沿用同一个 `local_conversation_id` | ❌ 无记忆 |
+| 补 `last_section_id` + `last_message_index`（从 `/im/conversation/info` 取） | ❌ 无记忆 |
+
+**可行的做法是把历史整条放进 `messages`**：
+
+```jsonc
+"messages": [
+  {"local_message_id": "…", "content_block": [{"block_type":10000,
+     "content":{"text_block":{"text":"犬夜叉的主角叫什么名字？"}}}],
+   "message_status": 1},                       // 用户轮：status = 1
+  {"local_message_id": "…", "content_block": [{"block_type":10000,
+     "content":{"text_block":{"text":"犬夜叉"}}}],
+   "message_status": 0},                       // 助手轮：status = **0**
+  {"local_message_id": "…", "content_block": [{"block_type":10000,
+     "content":{"text_block":{"text":"那他的哥哥叫什么名字？"}}}],
+   "message_status": 1}                        // 本轮问题
+]
+```
+
+实测`犬夜叉 → 那他的哥哥？`直接答出 **杀生丸**，说明历史生效。
+（只放用户轮不够，助手的回答也必须带 `message_status: 0` 一起回放。）
+
+服务端因此按 `conversation_id` 缓存对话记录并在每次请求时回放，
+上限由 `DOUBAO_CONV_MAX_TURNS`（默认 20 轮）控制。
+
+### 会话语义：服务端确实存了历史
+
+`POST /im/conversation/info`（上行包 `{cmd, uplink_body:{get_conv_info_uplink_body:
+{conversation_id}}}`）能取到会话详情——实测会话名就是 **"犬夜叉"**，
+并含 `last_section_id`、`latest_index` 等字段。但这些字段对续接没有帮助，
+真正生效的是上面的历史重放。
+
 ### 仍待解决：思维链
 
 `need_deep_think: 1` 下，整条流只出现 `block_type: 10000`，**没有思考块**。

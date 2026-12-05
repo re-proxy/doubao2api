@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Iterator
 from urllib.parse import unquote as urllib_parse_unquote
 
+from . import im_protocol as im
 from .client import DoubaoClient, DoubaoError, NotLoggedIn, RiskControl
 from .session import Session
 
@@ -33,6 +34,30 @@ MODELS = {
 
 API_KEY = os.environ.get("DOUBAO_API_KEY", "")
 STATE: dict[str, Any] = {"client": None, "started": time.time(), "requests": 0, "lock": threading.Lock()}
+
+# Conversation memory. The upstream does NOT remember turns for us (verified:
+# a continuation carrying only conversation_id answers as if new), so the server
+# keeps the transcript per conversation_id and replays it on each request.
+CONVERSATIONS: dict[str, list[tuple[str, str]]] = {}
+CONV_MAX_TURNS = int(os.environ.get("DOUBAO_CONV_MAX_TURNS", "20"))
+CONV_LOCK = threading.Lock()
+
+
+def remember(conversation_id: str, role: str, text: str) -> None:
+    if not conversation_id or not text:
+        return
+    with CONV_LOCK:
+        turns = CONVERSATIONS.setdefault(conversation_id, [])
+        turns.append((role, text))
+        if len(turns) > CONV_MAX_TURNS * 2:
+            del turns[: len(turns) - CONV_MAX_TURNS * 2]
+
+
+def history_for(conversation_id: str) -> list[tuple[str, str]]:
+    if not conversation_id:
+        return []
+    with CONV_LOCK:
+        return list(CONVERSATIONS.get(conversation_id, []))
 
 # QR login park: one in-flight ticket at a time, refreshed on expiry.
 QR_STATE: dict[str, Any] = {"login": None, "ticket": "", "png": b"", "expires": 0.0,
@@ -624,22 +649,28 @@ class Handler(BaseHTTPRequestHandler):
         created = int(time.time())
         conv = str(body.get("conversation_id") or "")
         bot = str(body.get("bot_id") or "")
+        # Replay the stored transcript: the upstream does not recall turns by id.
+        history = history_for(conv)
         STATE["requests"] += 1
 
         if not body.get("stream"):
             try:
-                result = cli.chat(prompt, need_deep_think=need, conversation_id=conv, bot_id=bot)
+                result = cli.chat(prompt, need_deep_think=need, conversation_id=conv,
+                                  bot_id=bot, history=history)
             except DoubaoError as e:
                 return self._json(503 if isinstance(e, (NotLoggedIn, RiskControl)) else 502,
                                   {"error": e.as_dict()})
+            conv_id = result.conversation_id or conv
+            remember(conv_id, "user", prompt)
+            remember(conv_id, "assistant", result.text)
             message: dict[str, Any] = {"role": "assistant", "content": result.text}
             if result.thinking:
                 message["reasoning_content"] = result.thinking
-            if result.conversation_id:
-                message["conversation_id"] = result.conversation_id
+            if conv_id:
+                message["conversation_id"] = conv_id
             return self._json(200, {
                 "id": cid, "object": "chat.completion", "created": created, "model": model,
-                "conversation_id": result.conversation_id,
+                "conversation_id": conv_id,
                 "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             })
@@ -656,21 +687,38 @@ class Handler(BaseHTTPRequestHandler):
                          "model": model,
                          "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]})
 
+        answered = ""
+        conv_id = conv
         try:
             self.wfile.write(chunk({"role": "assistant"}))
             stream: Iterator[Any] = cli.chat_stream(prompt, need_deep_think=need,
-                                                    conversation_id=conv, bot_id=bot)
+                                                    conversation_id=conv, bot_id=bot,
+                                                    history=history)
             for ev in stream:
-                if ev.think:
-                    self.wfile.write(chunk({"reasoning_content": ev.think}))
-                if ev.text:
-                    self.wfile.write(chunk({"content": ev.text}))
+                text = getattr(ev, "text", "") or ""
+                think = getattr(ev, "thinking", "") or ""
+                # A block type other than the text one is reasoning, even when the
+                # payload text arrives in the same field.
+                blocks = getattr(ev, "block_types", None) or []
+                if text and blocks and all(b != im.BLOCK_TEXT for b in blocks):
+                    think, text = text, ""
+                if getattr(ev, "conversation_id", ""):
+                    conv_id = ev.conversation_id
+                if think:
+                    self.wfile.write(chunk({"reasoning_content": think}))
+                if text:
+                    answered += text
+                    self.wfile.write(chunk({"content": text}))
             self.wfile.write(chunk({}, "stop"))
         except (BrokenPipeError, ConnectionResetError):
+            remember(conv_id, "user", prompt)
+            remember(conv_id, "assistant", answered)
             return
         except DoubaoError as e:
             self.wfile.write(_sse({"error": e.as_dict()}))
         finally:
+            remember(conv_id, "user", prompt)
+            remember(conv_id, "assistant", answered)
             try:
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()

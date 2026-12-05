@@ -66,3 +66,7 @@ build/sdk-work/
 im*.txt
 ims*.txt
 ctx_*.txt
+
+# live probe output
+v*.txt
+cv*.txt

@@ -19,22 +19,28 @@ class StubClient:
         self._text = text
         self._thinking = thinking
         self.calls = []
+        self.last_conversation_id = "conv-42"
 
-    def chat(self, prompt, *, need_deep_think=0, conversation_id="", bot_id="", **kw):
-        self.calls.append((prompt, need_deep_think, conversation_id))
+    def chat(self, prompt, *, need_deep_think=0, conversation_id="", bot_id="",
+             history=(), **kw):
+        self.calls.append((prompt, need_deep_think, conversation_id, list(history)))
         from doubao_client.client import ChatResult
         return ChatResult(text=self._text, thinking=self._thinking,
                           conversation_id="conv-42")
 
-    def chat_stream(self, prompt, *, need_deep_think=0, conversation_id="", bot_id="", **kw):
-        self.calls.append((prompt, need_deep_think, conversation_id))
-        for piece in (("think", self._thinking), ("text", self._text[:2]), ("text", self._text[2:])):
-            kind, val = piece
-            payload = {"message": {"content_type": 10040 if kind == "think" else 2001,
-                                   "content": json.dumps({"text": val}, ensure_ascii=False)}}
-            yield protocol.decode_event({"event_data": json.dumps(payload, ensure_ascii=False),
-                                         "event_type": 2001})
-        yield protocol.decode_event({"event_data": "{}", "event_type": 2003})
+    def chat_stream(self, prompt, *, need_deep_think=0, conversation_id="", bot_id="",
+                    history=(), **kw):
+        self.calls.append((prompt, need_deep_think, conversation_id, list(history)))
+        from doubao_client import im_protocol as im
+        yield im.Delta(kind="ack", conversation_id="conv-42")
+        # a reasoning block would arrive as a non-text block type; the server
+        # maps those to reasoning_content, visible text to content
+        if self._thinking:
+            yield im.Delta(kind="text", text=self._thinking,
+                           block_types=[im.BLOCK_THINK])
+        yield im.Delta(kind="text", text=self._text[:2], block_types=[im.BLOCK_TEXT])
+        yield im.Delta(kind="text", text=self._text[2:], block_types=[im.BLOCK_TEXT])
+        yield im.Delta(kind="finish", conversation_id="conv-42")
 
     def health(self):
         return {"logged_in": True, "alive": True}

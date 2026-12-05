@@ -1,9 +1,9 @@
 """HTTP client for the Doubao desktop protocol.
 
-No browser, no Playwright: plain HTTP + the client's own signing SDK (see
-``signer.py``). The wire format is the file:// side of the desktop client, i.e.
-``POST https://www.doubao.com/samantha/chat/completion`` with desktop query
-parameters and an SSE response.
+Uses the client's real chat endpoint (``/chat/completion``, see
+``im_protocol.py``). The older ``/samantha/chat/completion`` path is still
+reachable via ``legacy=True`` for comparison, but it cannot do multi-turn or
+reasoning — it is kept only so old callers do not break silently.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from typing import Any, Iterable, Iterator
 
 import requests
 
+from . import im_protocol as im
 from . import params, protocol
 from .session import Session
 from .signer import Signature, Signer, SignerUnavailable
@@ -26,10 +27,7 @@ NOT_LOGGED_IN_CODES = {710012000, 710012001, 1000001}
 # The upstream answers `Invalid User ID` when the ttwid identity is missing or
 # stale; unlike a real auth failure this is recoverable by re-bootstrapping.
 STALE_IDENTITY_CODES = {710012000, 710012001}
-
-
-TTWID_REGISTER = "https://ttwid.bytedance.com/ttwid/union/register/"
-BOOTSTRAP_PAGE = params.BASE_URL + "/chat/"
+BAD_REQUEST_CODES = {710020202}
 
 
 class DoubaoError(RuntimeError):
@@ -95,6 +93,7 @@ class ChatResult:
     thinking: str = ""
     conversation_id: str = ""
     content_type: str = ""
+    suggestions: list[str] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)
     usage: dict[str, int] = field(default_factory=dict)
 
@@ -116,12 +115,12 @@ class DoubaoClient:
         self._total = 0
         self._consecutive_failures = 0
         self._last_success = 0.0
-        self._first_request_at = 0.0
         self.http = requests.Session()
         self.http.headers.update(params.common_headers(self.session))
         if self.session.cookies:
             self.http.cookies.update(self.session.cookies)
         self.last_error: DoubaoError | None = None
+        self.last_conversation_id = ""
 
     # ------------------------------------------------------------------ #
     # plumbing
@@ -129,9 +128,12 @@ class DoubaoClient:
     def close(self) -> None:
         self.http.close()
 
-    # ------------------------------------------------------------------ #
-    # identity bootstrap
-    # ------------------------------------------------------------------ #
+    def __enter__(self) -> "DoubaoClient":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
     def bootstrap(self, force: bool = False) -> dict[str, str]:
         """Make sure the jar holds a `ttwid` issued by doubao itself.
 
@@ -146,7 +148,7 @@ class DoubaoClient:
             self.session.cookies.pop("ttwid", None)
 
         try:
-            self.http.get(BOOTSTRAP_PAGE, timeout=25)
+            self.http.get(params.BOOTSTRAP_PAGE, timeout=25)
             self.session.cookies.update({c.name: c.value for c in self.http.cookies})
         except Exception:
             pass
@@ -154,10 +156,8 @@ class DoubaoClient:
             self.session.save()
             return self.session.cookies
 
-        # Fallback: the union register endpoint (works for other bytedance
-        # services; kept for non-doubao hosts / degraded networks).
         try:
-            r = self.http.post(TTWID_REGISTER, json={
+            r = self.http.post(params.TTWID_REGISTER, json={
                 "region": "cn",
                 "aid": int(params.AID),
                 "needFid": False,
@@ -172,12 +172,6 @@ class DoubaoClient:
         except Exception:
             pass
         return self.session.cookies
-
-    def __enter__(self) -> "DoubaoClient":
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        self.close()
 
     def _signed(self, path: str, body: str = "", method: str = "POST",
                 extra: dict[str, str] | None = None) -> tuple[str, dict[str, str]]:
@@ -216,74 +210,117 @@ class DoubaoClient:
                 time.sleep(wait)
             self._last_call = time.time()
 
-    def _stream(self, path: str, body: dict[str, Any]) -> Iterator[protocol.StreamEvent]:
+    # ------------------------------------------------------------------ #
+    # chat (the real endpoint)
+    # ------------------------------------------------------------------ #
+    def chat_stream(self, text: str, *, need_deep_think: int = 0,
+                    images: Iterable[dict[str, Any]] = (), files: Iterable[dict[str, Any]] = (),
+                    conversation_id: str = "", bot_id: str = "",
+                    history: Iterable[tuple[str, str]] = (),
+                    legacy: bool = False) -> Iterator[im.Delta]:
+        if legacy:
+            yield from self._legacy_stream(text, need_deep_think=need_deep_think,
+                                           images=images, files=files,
+                                           conversation_id=conversation_id, bot_id=bot_id)
+            return
+
+        body = im.chat_body(text, conversation_id=conversation_id,
+                            bot_id=bot_id or im.DEFAULT_BOT_ID,
+                            need_deep_think=need_deep_think,
+                            images=images, files=files, history=history)
         raw = json.dumps(body, ensure_ascii=False)
-        for attempt in (0, 1):
-            if attempt:
-                self.bootstrap(force=True)   # stale identity -> fetch a fresh one
-            else:
-                self.bootstrap()
-            self._throttle()
-            self._total += 1
-            try:
-                url, headers = self._signed(path, raw)
-            except SignerUnavailable as e:
-                raise SignerBroken(
-                    "cannot sign the request: %s" % e,
-                    hint="the signing sidecar is down or the SDK file is missing; "
-                         "run: python -m doubao_client doctor") from e
-            resp = self.http.post(url, data=raw.encode("utf-8"), headers=headers,
-                                  timeout=self.timeout, stream=True)
-            ctype = resp.headers.get("content-type", "")
-            if "text/event-stream" not in ctype:
-                text = resp.text[:1500]
-                resp.close()
-                self.last_error = self._raise_for(resp.status_code, text)
-                raise self.last_error
+        self._total += 1
+        self._throttle()
+        self.bootstrap()
+        try:
+            url, headers = self._signed(im.CHAT_PATH, raw)
+        except SignerUnavailable as e:
+            raise SignerBroken("cannot sign the request: %s" % e) from e
+        url = url.replace("?", "?tz_name=Asia%2FShanghai&", 1)
+        headers.update({"Content-Type": "application/json; encoding=utf-8",
+                        "Agw-Js-Conv": "str"})
 
-            retry = False
-            try:
-                for frame in protocol.iter_sse_frames(_iter_lines_utf8(resp)):
-                    ev = protocol.decode_event(frame)
-                    if ev.error_code:
-                        if ev.error_code in STALE_IDENTITY_CODES and attempt == 0:
-                            retry = True
-                            break
-                        self.last_error = self._raise_for(
-                            200, ev.error_message or json.dumps(ev.payload, ensure_ascii=False),
-                            code=ev.error_code)
-                        raise self.last_error
-                    yield ev
-                    if ev.is_final:
-                        self._last_success = time.time()
-                        self._consecutive_failures = 0
-                        break
-            finally:
-                resp.close()
-            if not retry:
-                return
-            self.session.cookies.pop("ttwid", None)
+        resp = self.http.post(url, data=raw.encode("utf-8"), headers=headers,
+                              timeout=self.timeout, stream=True)
+        if "event-stream" not in (resp.headers.get("content-type") or ""):
+            detail = (resp.text or "")[:800]
+            resp.close()
+            raise self._raise_for(resp.status_code, detail)
 
-    def _raise_for(self, status: int, text: str, code: int = 0) -> DoubaoError:
-        if not code:
-            try:
-                data = json.loads(text)
-                if isinstance(data, dict):
-                    code = int(data.get("code") or data.get("error_code") or 0)
-            except Exception:
-                pass
-        if status == 401 or code in NOT_LOGGED_IN_CODES:
-            return NotLoggedIn("upstream says the session is not logged in (code %s)" % (code or status),
-                               code=code, upstream={"status": status, "body": text})
-        if code in RISK_CONTROL_CODES:
-            return RiskControl(
-                "upstream rejected the request with risk control (code %s)" % code,
-                code=code,
-                hint=self._risk_control_hint(),
-                upstream={"status": status, "body": text})
-        return DoubaoError("upstream error (HTTP %s, code %s): %s" % (status, code, text[:400]),
-                           code=code, upstream={"status": status, "body": text})
+        try:
+            for frame in im.iter_frames(resp):
+                delta = im.decode(frame)
+                if delta.kind == "error":
+                    err = self._raise_for(200, delta.error_message, code=delta.error_code)
+                    self.last_error = err
+                    raise err
+                if delta.conversation_id:
+                    self.last_conversation_id = delta.conversation_id
+                yield delta
+                if delta.kind == "finish":
+                    self._last_success = time.time()
+                    self._consecutive_failures = 0
+        finally:
+            resp.close()
 
+    def chat(self, text: str, **kw: Any) -> ChatResult:
+        out = ChatResult()
+        texts: list[str] = []
+        thinks: list[str] = []
+        for delta in self.chat_stream(text, **kw):
+            if delta.text:
+                texts.append(delta.text)
+            if delta.conversation_id:
+                out.conversation_id = delta.conversation_id
+            out.suggestions.extend(delta.suggestions)
+        out.text = "".join(texts)
+        out.thinking = "".join(thinks)
+        if not out.conversation_id:
+            out.conversation_id = self.last_conversation_id
+        return out
+
+    # ------------------------------------------------------------------ #
+    # legacy endpoint (kept for comparison; no multi-turn, no reasoning)
+    # ------------------------------------------------------------------ #
+    def _legacy_stream(self, text: str, *, need_deep_think: int = 0,
+                       images: Iterable[dict[str, Any]] = (),
+                       files: Iterable[dict[str, Any]] = (),
+                       conversation_id: str = "", bot_id: str = "") -> Iterator[im.Delta]:
+        body = protocol.chat_body(text, need_deep_think=need_deep_think, images=images,
+                                  files=files, conversation_id=conversation_id, bot_id=bot_id)
+        raw = json.dumps(body, ensure_ascii=False)
+        self._total += 1
+        self._throttle()
+        self.bootstrap()
+        try:
+            url, headers = self._signed(params.CHAT_PATH, raw)
+        except SignerUnavailable as e:
+            raise SignerBroken("cannot sign the request: %s" % e) from e
+
+        resp = self.http.post(url, data=raw.encode("utf-8"), headers=headers,
+                              timeout=self.timeout, stream=True)
+        if "event-stream" not in (resp.headers.get("content-type") or ""):
+            detail = (resp.text or "")[:800]
+            resp.close()
+            raise self._raise_for(resp.status_code, detail)
+        try:
+            for frame in protocol.iter_sse_frames(_iter_lines_utf8(resp)):
+                ev = protocol.decode_event(frame)
+                if ev.error_code:
+                    err = self._raise_for(200, ev.error_message or "", code=ev.error_code)
+                    self.last_error = err
+                    raise err
+                yield im.Delta(kind="text" if ev.text else "other", text=ev.text,
+                               conversation_id=ev.conversation_id, raw=frame)
+                if ev.is_final:
+                    self._last_success = time.time()
+                    return
+        finally:
+            resp.close()
+
+    # ------------------------------------------------------------------ #
+    # error mapping
+    # ------------------------------------------------------------------ #
     def _risk_control_hint(self) -> str:
         """710022002 means "no" but not why.
 
@@ -306,44 +343,38 @@ class DoubaoClient:
                 "happening with a slow request rate, run "
                 "`python tools/fetch_sdk.py --check` to rule out a stale SDK.")
 
-    # ------------------------------------------------------------------ #
-    # chat
-    # ------------------------------------------------------------------ #
-    def chat_stream(self, text: str, *, need_deep_think: int = 0,
-                    images: Iterable[dict[str, Any]] = (), files: Iterable[dict[str, Any]] = (),
-                    conversation_id: str = "", bot_id: str = "") -> Iterator[protocol.StreamEvent]:
-        body = protocol.chat_body(text, need_deep_think=need_deep_think, images=images,
-                                  files=files, conversation_id=conversation_id, bot_id=bot_id)
-        return self._stream(params.CHAT_PATH, body)
-
-    def chat(self, text: str, **kw: Any) -> ChatResult:
-        out = ChatResult()
-        texts: list[str] = []
-        thinks: list[str] = []
-        for ev in self.chat_stream(text, **kw):
-            if ev.text:
-                texts.append(ev.text)
-            if ev.think:
-                thinks.append(ev.think)
-            if ev.conversation_id:
-                out.conversation_id = ev.conversation_id
-            if ev.event_type == int(protocol.EventType.VERBOSE) and isinstance(ev.payload, dict):
-                out.meta.update(ev.payload)
-            if ev.content_type:
-                out.content_type = str(ev.content_type)
-        out.text = "".join(texts)
-        out.thinking = "".join(thinks)
-        return out
+    def _raise_for(self, status: int, text: str, code: int = 0) -> DoubaoError:
+        if not code:
+            try:
+                data = json.loads(text)
+                if isinstance(data, dict):
+                    code = int(data.get("code") or data.get("error_code") or 0)
+            except Exception:
+                pass
+        if status == 401 or code in NOT_LOGGED_IN_CODES:
+            return NotLoggedIn("upstream says the session is not logged in (code %s)" % (code or status),
+                               code=code, upstream={"status": status, "body": text})
+        if code in RISK_CONTROL_CODES:
+            return RiskControl(
+                "upstream rejected the request with risk control (code %s)" % code,
+                code=code,
+                hint=self._risk_control_hint(),
+                upstream={"status": status, "body": text})
+        if code in BAD_REQUEST_CODES:
+            return DoubaoError(
+                "upstream rejected the request body (code %s): %s" % (code, text[:200]),
+                code=code, kind="bad_request",
+                hint="the uplink shape is wrong; see docs/CLIENT_PROTOCOL.md §0 "
+                     "(content_block[].content.text_block.text)",
+                upstream={"status": status, "body": text})
+        return DoubaoError("upstream error (HTTP %s, code %s): %s" % (status, code, text[:400]),
+                           code=code, upstream={"status": status, "body": text})
 
     # ------------------------------------------------------------------ #
     # diagnostics
     # ------------------------------------------------------------------ #
     def diagnose(self, live: bool = False) -> dict[str, Any]:
-        """Walk every dependency and say which one is broken, in plain words.
-
-        Ordered cheapest-first so `doctor` is useful even on a box with no
-        network. Never raises: a failure is a finding, not an exception.
-        """
+        """Walk every dependency and say which one is broken, in plain words."""
         from .signer import SIDECAR, Signer
 
         report: dict[str, Any] = {"checks": [], "ok": True}
@@ -353,14 +384,12 @@ class DoubaoClient:
             if not ok:
                 report["ok"] = False
 
-        # 1. session file
         add("session", True, "device_id=%s cookies=%d sessionid=%s"
             % (self.session.device_id, len(self.session.cookies),
                "yes" if self.session.has_login() else "no"),
             "" if self.session.has_login() else
             "run `python -m doubao_client serve` and open /login, or import cookies")
 
-        # 2. vendored SDK
         vendor = SIDECAR.parent / "vendor" / "webmssdk.js"
         if vendor.exists():
             import hashlib
@@ -372,12 +401,11 @@ class DoubaoClient:
             add("sdk", False, "missing: %s" % vendor,
                 "python tools/fetch_sdk.py --version <ver>")
 
-        # 3. sidecar + one signature
         if vendor.exists():
             signer = Signer()
             try:
                 signer.start()
-                sig = signer.sign("/samantha/chat/completion?aid=%s" % params.AID,
+                sig = signer.sign("/chat/completion?aid=%s" % params.AID,
                                   body="{}", method="POST",
                                   ttwid=self.session.cookies.get("ttwid", ""))
                 got = [k for k in sig.headers if k.lower() == "x-bogus"]
@@ -389,14 +417,14 @@ class DoubaoClient:
             finally:
                 signer.stop()
 
-        # 4. live probe (costs one upstream request)
         if live:
             if not self.session.has_login() and not self.session.cookies.get("ttwid"):
                 add("live", False, "skipped: no identity yet", "log in first")
             else:
                 try:
                     r = self.chat("ping", need_deep_think=0)
-                    add("live", True, "replied %d chars" % len(r.text))
+                    add("live", True, "replied %d chars (conversation %s)"
+                        % (len(r.text), r.conversation_id or "-"))
                 except DoubaoError as e:
                     add("live", False, "%s: %s" % (e.kind, str(e)[:150]), e.hint)
 
@@ -417,7 +445,8 @@ class DoubaoClient:
             return info
         try:
             result = self.chat("hi", need_deep_think=0)
-            info.update({"alive": True, "sample": result.text[:80]})
+            info.update({"alive": True, "sample": result.text[:80],
+                         "conversation_id": result.conversation_id})
         except DoubaoError as e:
             info.update({"alive": False, "error_kind": e.kind, "error": str(e)[:300]})
         return info

@@ -1,7 +1,46 @@
 # 状态记录
 
-> 快照时间：**2026-12-04 15:00 (+08)** ｜ 目标部署形态：**远程 Docker / 无头 Linux**
+> 快照时间：**2026-12-05 22:25 (+08)** ｜ 目标部署形态：**远程 Docker / 无头 Linux**
 > 本文件用于跨会话接力：先读这里，再读 `README.md` 与 `docs/CLIENT_PROTOCOL.md`。
+
+## 重大更正：主端点是 `/chat/completion`
+
+之前一直用 `/samantha/chat/completion`，那是个**侧接口**：能回答，但永远回
+`conversation_id=0`、永远没有思维链。客户端真正的主引擎在 `biz.pak` 条目
+`e02730_2735.js`（保留 `../../im-sdk/protocol/src/transform/uplink.ts` 等原始路径）。
+
+现在 `client.py` 已切到正确端点，`im_protocol.py` 是新的协议层（57 个测试）。
+
+| 能力 | 状态 |
+| --- | --- |
+| 对话（真端点、真 SSE） | ✅ 实测 |
+| 真 `conversation_id` | ✅ 实测（`38458452011311362` 等） |
+| **多轮（历史重放）** | ✅ **实测通过**：`犬夜叉 → 那他的哥哥？` 答出「杀生丸」 |
+| OpenAI 兼容层 | ✅ 实测（返回真 conversation_id） |
+| 思维链 | ❌ 仍只有 `block_type:10000`，无思考块 |
+| 登录 | 扫码 2046 被挡；**Cookie 导入可用**（cmd 转义 cURL 已支持） |
+
+**必须记住的形状**（错一个字节就被静默丢弃，服务端仍回 200）：
+
+```jsonc
+messages[0].content_block = [{"block_type": 10000,
+                              "content": {"text_block": {"text": "问题"}}}]
+```
+
+* `content_obj` / 字符串 / `message.content` 全部无效；
+* 历史里助手轮的 `message_status` 必须是 **0**，用户轮是 **1**。
+
+## 当前阻塞：IP 风控（又触发了）
+
+这一轮密集探测把它打到 `710022004`。**冷却约 63 分钟**（上次实测）。
+冷却期间不要再打上游，改写代码 / 跑离线测试即可。
+
+冷却后建议只跑这两条（各一次，别连发）：
+
+```powershell
+python tools\verify_multiturn_openai.py   # OpenAI 层的多轮
+python tools\verify_im.py --think         # 思维链还有没有希望
+```
 
 ## 签名 SDK：不内置进仓库，但一条命令可从官方包重建
 
