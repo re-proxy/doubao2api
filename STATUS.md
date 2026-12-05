@@ -30,17 +30,38 @@ messages[0].content_block = [{"block_type": 10000,
 * `content_obj` / 字符串 / `message.content` 全部无效；
 * 历史里助手轮的 `message_status` 必须是 **0**，用户轮是 **1**。
 
-## 当前阻塞：IP 风控（又触发了）
+## 当前阻塞：`710022004` 人机验证（不是限流）
 
-这一轮密集探测把它打到 `710022004`。**冷却约 63 分钟**（上次实测）。
-冷却期间不要再打上游，改写代码 / 跑离线测试即可。
+```
+12 月 5 日 22:20  连续探测 → 710022002（限流）
+12 月 6 日 00:12  等待 1h46m 后仍被拒 → 410222004 变体：**710022004**
+```
 
-冷却后建议只跑这两条（各一次，别连发）：
+**`710022004` 与限流不同**：账号被人机验证标记，等待和重建 SDK 都无效。
+必须用普通浏览器登录同一账号、发一条消息、通过它给的验证码，然后重新导出 Cookie。
+
+`doctor` 的 hint 已按码区分（`710022002` → 查限流/SDK，`710022004` → 要人验证）。
+
+### 解除后第一件事
 
 ```powershell
-python tools\verify_multiturn_openai.py   # OpenAI 层的多轮
+python -m doubao_client doctor --live          # 只需一次，确认通了
+```
+
+然后**只跑这两条，各一次，中间隔几分钟**：
+
+```powershell
+python tools\verify_multiturn_openai.py   # OpenAI 层的多轮（协议层已验证过）
 python tools\verify_im.py --think         # 思维链还有没有希望
 ```
+
+## 已完成的支线（离线，不碰上游）
+
+* `docs/AUTOMATION_SURFACE.md` —— 客户端自带 Python 源码里的**50 个浏览器操作**、
+  Windows/macOS 桌面操作、GAC 二进制命令协议。这是"客户端比网页强"的实证，
+  但复刻需要客户端宿主进程，与无头定位冲突，故只记录不实现。
+* `doubao_client/transcripts.py` —— 会话历史**落盘持久化**（容器重启不丢），
+  带原子写、损坏容错、轮数/会话数上限。`/health` 会报告统计。
 
 ## 签名 SDK：不内置进仓库，但一条命令可从官方包重建
 

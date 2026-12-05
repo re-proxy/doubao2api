@@ -23,6 +23,9 @@ from .session import Session
 from .signer import Signature, Signer, SignerUnavailable
 
 RISK_CONTROL_CODES = {710022002, 710022004, 710022001}
+# 710022004 is not a burst limit: the account itself is being asked for a human
+# check (the same code the original doubao2api project tracks as "needs captcha").
+CAPTCHA_CODES = {710022004}
 NOT_LOGGED_IN_CODES = {710012000, 710012001, 1000001}
 # The upstream answers `Invalid User ID` when the ttwid identity is missing or
 # stale; unlike a real auth failure this is recoverable by re-bootstrapping.
@@ -321,6 +324,19 @@ class DoubaoClient:
     # ------------------------------------------------------------------ #
     # error mapping
     # ------------------------------------------------------------------ #
+    def _captcha_hint(self) -> str:
+        """710022004: the account is being asked for a human check.
+
+        Waiting does not help and rebuilding the SDK does not help — a person has
+        to clear the challenge in a real session for this account.
+        """
+        return ("The account is flagged for a human verification (710022004), not "
+                "rate limited and not an SDK problem. Open https://www.doubao.com "
+                "in a normal browser, sign in as the same account, send one message "
+                "and clear any captcha/slider it asks for. Then re-import cookies "
+                "(`python -m doubao_client login --cookie-file curl.txt`) and retry. "
+                "Waiting alone will not lift this.")
+
     def _risk_control_hint(self) -> str:
         """710022002 means "no" but not why.
 
@@ -358,7 +374,8 @@ class DoubaoClient:
             return RiskControl(
                 "upstream rejected the request with risk control (code %s)" % code,
                 code=code,
-                hint=self._risk_control_hint(),
+                hint=self._captcha_hint() if code in CAPTCHA_CODES
+                else self._risk_control_hint(),
                 upstream={"status": status, "body": text})
         if code in BAD_REQUEST_CODES:
             return DoubaoError(
