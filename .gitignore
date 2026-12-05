@@ -3,6 +3,8 @@
 # ---------------------------------------------------------------------------
 .doubao_session.json
 *session*.json
+conversations.json
+conversations.json.tmp
 cookies*.txt
 cookies/
 *.cookie

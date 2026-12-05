@@ -38,26 +38,11 @@ STATE: dict[str, Any] = {"client": None, "started": time.time(), "requests": 0, 
 # Conversation memory. The upstream does NOT remember turns for us (verified:
 # a continuation carrying only conversation_id answers as if new), so the server
 # keeps the transcript per conversation_id and replays it on each request.
-CONVERSATIONS: dict[str, list[tuple[str, str]]] = {}
-CONV_MAX_TURNS = int(os.environ.get("DOUBAO_CONV_MAX_TURNS", "20"))
-CONV_LOCK = threading.Lock()
+# Backed by a file so a container restart does not silently lose conversations.
+from .transcripts import STORE as TRANSCRIPTS  # noqa: E402
 
-
-def remember(conversation_id: str, role: str, text: str) -> None:
-    if not conversation_id or not text:
-        return
-    with CONV_LOCK:
-        turns = CONVERSATIONS.setdefault(conversation_id, [])
-        turns.append((role, text))
-        if len(turns) > CONV_MAX_TURNS * 2:
-            del turns[: len(turns) - CONV_MAX_TURNS * 2]
-
-
-def history_for(conversation_id: str) -> list[tuple[str, str]]:
-    if not conversation_id:
-        return []
-    with CONV_LOCK:
-        return list(CONVERSATIONS.get(conversation_id, []))
+remember = TRANSCRIPTS.append
+history_for = TRANSCRIPTS.history
 
 # QR login park: one in-flight ticket at a time, refreshed on expiry.
 QR_STATE: dict[str, Any] = {"login": None, "ticket": "", "png": b"", "expires": 0.0,
@@ -561,6 +546,7 @@ class Handler(BaseHTTPRequestHandler):
                 "device_id": cli.session.device_id,
                 "uptime_s": round(time.time() - STATE["started"], 1),
                 "requests": STATE["requests"],
+                "conversations": TRANSCRIPTS.stats(),
             })
         if not self._require_auth():
             return
