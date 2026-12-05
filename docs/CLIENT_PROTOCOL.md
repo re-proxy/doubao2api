@@ -1,5 +1,91 @@
 # 客户端协议笔记（2.37.18）
 
+## 0. 更正：主对话端点是 `/chat/completion`
+
+早期版本的本文件把 `/samantha/chat/completion` 当成主接口——**错了**。
+它是个侧接口：能回答，但**永远回 `conversation_id=0`，也从不输出思维链**。
+桌面客户端真正的主引擎在 `biz.pak` 条目 `e02730_2735.js`（保留着
+`../../im-sdk/protocol/src/transform/uplink.ts` 这样的原始模块路径），走的是：
+
+```
+POST /chat/completion?<common params>&tz_name=Asia/Shanghai
+Content-Type: application/json; encoding=utf-8
+Agw-Js-Conv: str
+```
+
+请求体（`createChatQueryUplinkBody()` 的产物）：
+
+```jsonc
+{
+  "client_meta": {
+    "local_conversation_id": "<ms>_<uuid>",
+    "conversation_id": "",            // 续接时填上一轮的
+    "bot_id": "7338286299411103781",
+    "last_section_id": "", "last_message_index": 0, "local_permissions": []
+  },
+  "messages": [{
+    "local_message_id": "<ms>_<uuid>",
+    "content_block": [{
+      "block_type": 10000,
+      "content": { "text_block": { "text": "你的问题" } }   // ← 关键
+    }],
+    "message_status": 1
+  }],
+  "option": {
+    "need_deep_think": 1, "need_create_conversation": true,
+    "create_time_ms": 1796..., "unique_key": "<uuid>", "start_seq": 0,
+    "answer_with_suggest": true, "scene_type": 0,
+    "is_regen": false, "is_replace": false, "resend_for_regen": false,
+    "is_audio": false, "tts_switch": false, "disable_sse_cache": false,
+    "click_clear_context": false, "send_message_scene": "", "collect_id": "",
+    "select_text_action": "", "regen_instruction": "",
+    "regen_query_id": [], "edit_query_id": []
+  }
+}
+```
+
+### 踩过的坑（都是实测的 710020202 `common invalid param`）
+
+| 写法 | 结果 |
+| --- | --- |
+| `content_block[].content` 是 **JSON 字符串** | ❌ 710020202 |
+| `content_block[].content_obj = {text}` | ❌ 被静默丢弃，模型只打招呼 |
+| `content_block[].content_obj = {text_block:{text}}` | ❌ 同样被丢弃 |
+| `message.content = "<json 字符串>"` / 纯文本 / `message.text` | ❌ 都被丢弃 |
+| **`content_block[].content = {text_block:{text}}`** | ✅ **正确送达** |
+
+判据不是"有没有报错"，而是**回答里有没有出现你问的内容**——被丢弃时服务端照样
+回 200 + 一段"有什么可以帮你的吗"。
+
+### 响应（SSE，和 samantha 那套完全不同）
+
+```
+data: {}                                              ← 心跳
+data: {"query_list":[...],"ack_client_meta":{"conversation_id":"38458452011311362",...}}
+data: {"message":{"conversation_id":"...","message_id":"...","content":"[{\"block_type\":10000}]",...}}
+data: {"content":{"content_block":[{"block_type":10000,"content":{"text_block":{"text":"收到"}}}]}}
+data: {"message_id":"...","patch_op":[{"patch_object":1,"patch_value":{"content_block":[{"block_type":10000,"content":{"text_block":{"text":"，"}},"is_finish":false}]}}]}
+data: {"message_id":"...","patch_op":[{"patch_object":111,"patch_value":{"tts_content":"，"}}]}   ← TTS 镜像，忽略
+data: {"end_type":1,"msg_finish_attr":{...}}           ← 本条消息结束
+data: {"end_type":2,"answer_finish_attr":{"has_suggest":true}}
+```
+
+解析要点：
+
+* `ack_client_meta.conversation_id` → **真会话 id**，续接时放进 `client_meta.conversation_id`；
+* 首块正文在 `content.content_block`，后续增量在 `patch_op[].patch_value.content_block[]`，
+  两处都要取；
+* `patch_object`：`1` = 正文块，`111` = TTS 文本（丢弃），`50` = ext 元数据；
+* 结束信号是 `end_type: 1`（不是 `[DONE]`）。
+
+### 仍待解决：思维链
+
+`need_deep_think: 1` 下，整条流只出现 `block_type: 10000`，**没有思考块**。
+可能的方向：`option` 里还有别的开关（客户端 `ext` 上有 `use_deep_think_override`、
+`reasoning_effort`、`model_item_key`、`mode_id`），或思考块只在长推理时出现。
+
+---
+
 本文件记录「从客户端材料里读到了什么」，以及每条事实对应到代码里的哪个位置。
 所有结论都可以用仓库里的 `tools/` 脚本重新复核，**不依赖任何猜测**。
 

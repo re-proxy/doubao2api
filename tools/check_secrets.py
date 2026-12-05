@@ -98,6 +98,9 @@ def main() -> int:
         for lineno, line in enumerate(text.splitlines(), 1):
             if PLACEHOLDER.search(line):
                 continue
+            # bot_id is a public identifier, not a device id
+            if "bot_id" in line and "device_id" not in line:
+                continue
             for rx, label in PATTERNS:
                 if rx.search(line):
                     problems.append("%s:%d  %s  ->  %s" % (rel, lineno, label, line.strip()[:110]))

@@ -1,9 +1,0 @@
-﻿[1/3] quick chat ...
-      ok: 152 chars
-       - Web 的 SSE（Server-Sent Events）：基于 HTTP、服务端向客户端单向持续推送事件数据的标准技术。 - CPU 的 SSE（Streaming SIMD Extensions）：x86 的 SIMD 扩展指令集，
-[2/3] think mode ...
-      blocks: {"2002/0": 1, "2010/0": 1, "2011/0": 1, "2001/10000": 13, "2001/2002": 3, "2003/0": 1}
-      think : (empty)
-[3/3] multi-turn ...
-      turn1 conversation_id = '0'
-      anonymous session has no real conversation id -> multi-turn needs login
