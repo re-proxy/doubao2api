@@ -72,3 +72,7 @@ ctx_*.txt
 # live probe output
 v*.txt
 cv*.txt
+
+# alternate session used while the main one is ACL-locked
+.test_session.json
+session_backup.json

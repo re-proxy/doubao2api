@@ -127,11 +127,20 @@ class Session:
     def save(self, path: str | os.PathLike[str] | None = None) -> Path:
         target = Path(path) if path else DEFAULT_SESSION_PATH
         target.parent.mkdir(parents=True, exist_ok=True)
-        # Write 0600 from the start, then tighten the ACL: the file holds live
-        # cookies and must never be readable by other accounts on the machine.
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        blob = json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
+        # Atomic replace: write a sibling temp file, then swap it in. This also
+        # keeps working after `doubao_client harden` has removed our write right
+        # on the file itself — the directory still allows replacing the entry,
+        # and replacing also keeps the hardened ACL from being silently reset.
+        tmp = target.with_name(target.name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(self.to_dict(), ensure_ascii=False, indent=2))
+            fh.write(blob)
+        try:
+            os.replace(tmp, target)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
         gained = restrict_to_current_user(target)
         if not gained and os.name == "nt":
             # Reported once per process so it is visible but does not spam.

@@ -325,17 +325,21 @@ class DoubaoClient:
     # error mapping
     # ------------------------------------------------------------------ #
     def _captcha_hint(self) -> str:
-        """710022004: the account is being asked for a human check.
+        """710022004: the account/IP is throttled beyond a simple burst limit.
 
-        Waiting does not help and rebuilding the SDK does not help — a person has
-        to clear the challenge in a real session for this account.
+        Measured: the upstream body says ``rate limited``; waiting 1h46m did not
+        clear it, and a fresh cookie export from a real browser session did not
+        either. So this is a heavier throttle, not a captcha and not an SDK bug —
+        the account has to be warmed up in a real browser before it works again.
         """
-        return ("The account is flagged for a human verification (710022004), not "
-                "rate limited and not an SDK problem. Open https://www.doubao.com "
-                "in a normal browser, sign in as the same account, send one message "
-                "and clear any captcha/slider it asks for. Then re-import cookies "
-                "(`python -m doubao_client login --cookie-file curl.txt`) and retry. "
-                "Waiting alone will not lift this.")
+        return ("Upstream says 'rate limited' (710022004): a heavier throttle than "
+                "the burst limit. Measured: waiting ~2h did not clear it, and fresh "
+                "cookies from a normal browser login did not either, while signing "
+                "still works. Warm the account up in a real browser (open "
+                "https://www.doubao.com, sign in as the same account, send a few "
+                "messages over a few minutes, clear any captcha), then re-export and "
+                "re-import cookies. If it persists for a day, treat this account as "
+                "temporarily unusable for automation.")
 
     def _risk_control_hint(self) -> str:
         """710022002 means "no" but not why.
