@@ -1,16 +1,23 @@
 # ---------------------------------------------------------------------------
-# Credentials and identity: NEVER commit. See docs/PRIVACY.md
+# 1. 凭据与身份 —— 永不提交。见 docs/PRIVACY.md
+#    审计：git grep -nE '\b1[3-9][0-9]{9}\b'  应只命中 138xxxx 占位号
 # ---------------------------------------------------------------------------
 .doubao_session.json
 *session*.json
+session_backup.json
 conversations.json
 conversations.json.tmp
 cookies*.txt
 cookies/
 *.cookie
+
+# 登录产物
 login_qr.png
 qr*.png
 doubao_qr.png
+login_state.log
+
+# 环境与密钥
 .env
 .env.*
 *.pem
@@ -20,24 +27,37 @@ doubao_qr.png
 secrets.*
 
 # ---------------------------------------------------------------------------
-# Vendor SDK: ByteDance's proprietary code, NOT redistributed.
-# Recreate it from your own client copy: python tools/extract_assets.py
+# 2. 厂商 SDK —— 字节的混淆代码，不随仓库分发
+#    从你自己的客户端副本重建：python tools/extract_assets.py
+#    或：python tools/fetch_sdk.py --version <ver>
+#    注意：PROVENANCE.md 是我们自己写的来源记录（不含厂商代码），应当入库，
+#    由 tools/fetch_sdk.py 在重建时覆盖写入。
 # ---------------------------------------------------------------------------
 signer/vendor/webmssdk.js
-signer/vendor/PROVENANCE.md
 
 # ---------------------------------------------------------------------------
-# Derived artifacts (regenerate: python tools/extract_assets.py)
+# 3. 运行时日志（可能含手机号、ticket、cookie）
+# ---------------------------------------------------------------------------
+logs/
+*.log
+signer/*.log
+signer/_login_svc_tmp.js
+
+# ---------------------------------------------------------------------------
+# 4. 派生文件（可重新生成）
 # ---------------------------------------------------------------------------
 build/
+build/proto/
+build/sdk-work/
 signer/.npmcache/
 signer/node_modules/
 __pycache__/
 *.pyc
-*.log
+.browser-profile/
+captcha_probe.js
 
 # ---------------------------------------------------------------------------
-# Scratch output from the tools
+# 5. 探针与调试的临时输出
 # ---------------------------------------------------------------------------
 chat*.txt
 dbg*.txt
@@ -50,44 +70,35 @@ test_out.txt
 t2.txt
 final_*.txt
 *.json.tmp
-
-# test artefacts
-tests/_tmp/
-
-# browser profile used by 'login --browser'
-.browser-profile/
-
-# probe artefacts
-captcha_probe.js
 edge_*.txt
-
-# scratch space for tools/fetch_sdk.py
-build/sdk-work/
-
-# probe artefacts
 im*.txt
 ims*.txt
 ctx_*.txt
-
-# live probe output
 v*.txt
 cv*.txt
-
-# alternate session used while the main one is ACL-locked
-.test_session.json
-session_backup.json
-
-# generated proto dumps
-build/proto/
-# probe scratch
 pb*.txt
 pv*.txt
 pm.txt
+sk*.txt
+# 工具产生的报告/转储（可能含上游原始数据）
+p*.txt
+a*.txt
+r*.txt
+t*.txt
+s*.txt
+f*.txt
+b*.txt
+m*.txt
+d*.txt
+c*.txt
+_
 
-# commit message scratch
+# ---------------------------------------------------------------------------
+# 6. 测试与提交临时文件
+# ---------------------------------------------------------------------------
+tests/_tmp/
+tests/_tmp_diag/
 .commitmsg
 
-# runtime logs
-logs/
-signer/*.log
-signer/_login_svc_tmp.js
+# audit output
+audit.txt

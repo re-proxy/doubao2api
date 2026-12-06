@@ -1,47 +1,42 @@
-登录现状：已登录可用，短信接口卡在应用白名单
+隐私：审计通过，无真实手机号、无凭据，状态文件已忽略
 
-按你的要求改成「挂日志 + 受控执行」，不再靠推断。插桩跑完后的实际结论：
+针对「测试时用的敏感信息有没有被 git 追踪」这个问题，做了完整审计并固化成脚本。
 
-1) 你的会话是好的，服务已经能用
+审计结论（tools/audit_privacy.py，tracked files 184）
 
-    doctor --live
-      [OK] session   sessionid=yes, 42 cookies
-      [OK] signing   X-Bogus …
-      [OK] live      replied 105 chars (conversation 38458742289602562)
+  1. 手机号
+     命中的只有占位号：13800000000、13800138000、8613800138000。
+     非占位号：0 处。测试和文档里从没写过你的真实号码。
 
-   Cookie 里 sessionid / passport_csrf_token / ttwid 齐全，真实请求拿到了回复。
+  2. 凭据形状
+     命中 3 处，全部在 tests/test_auth_import.py：
+       sessionid=abc123def456、passport_csrf_token=deadbeef99
+     是证明导入器能工作的假数据，脚本已能识别并归为 fixture。
+     真实凭据：0 处。
 
-2) 短信接口的完整链路已逐段记录（tools/probe_trace.py）
+  3. 必须忽略的状态文件（逐个验证）
+     .doubao_session.json  ignored
+     .test_session.json    ignored
+     .conversations.json   ignored
+     login_qr.png          ignored
+     login_state.log       ignored
 
-   cookie 42 个（含 sessionid、csrf、ttwid）
-   csrf  GET /passport/safe/csrf_token -> 200，token 32 字符
-   签名  HMAC-SHA256 生成 x-tt-passport-aid-sign（64 字符）+ ts
-   请求  POST /passport/send_activation_code/，aid=497858
-   响应  200 { error_code: 16, description: 该应用无权限 }
+  4. 本地存在但被忽略的活数据
+     .doubao_session.json、.test_session.json、conversations.json、
+     login_state.log、signer/passport_run.log
+     这些含真实会话/日志，确认从未入库。
 
-   每一步都有记录，失败点明确落在最后一步。
+  5. git 历史
+     只出现过 doubao_client/session.py（源码，不是数据）。
 
-3) 用 SDK 自己跑出了路由表的真值（signer/passport_login_svc.js）
+本轮改动
 
-   x8.MOBILE_CODE_URL    = /send_activation_code/     <- 没有 /passport 前缀
-   P0.SEND_MOBILE_CODE   = /passport/aff/web/mobile/send_code/
-   oO.SEND_MOBILE_CODE   = /passport/mobile/send_code/
+  * .gitignore 重排为 6 个分区，补上登录产物、运行时日志、探针转储；
+    修正一处：PROVENANCE.md 是我们自己写的来源记录，改为允许入库
+    （厂商 SDK 本体 webmssdk.js 仍然排除）。
+  * tools/audit_privacy.py：五项检查 + fixture 识别 + 明文结论，
+    PASS/FAIL 退出码可直接接 CI。
+  * pre-commit 钩子现在跑两个检查：check_secrets + audit_privacy。
+  * tests/test_audit_privacy.py：7 个用例覆盖 fixture 判定与占位号表。
 
-   带上前缀的三种写法都试过：/passport/… 与 /passport/sso/… 都是 16，
-   裸 /send_activation_code/ 返回 SPA 页面（说明它按相对 baseURL 解析）。
-
-4) 结论
-
-   aid=497858 是桌面客户端硬编码在 e07637_8378.js 的。web 登录接口(l x8 组)
-   要的是网页应用的 aid，包体里没有这个值——它由网页运行时注入。
-   我试了包里能找到的 6 个 aid，全部 16。
-
-5) 这轮新增的可观测性
-
-   doubao_client/diagnostics.py：Trace/Step/guard，逐段记录 + 落盘 jsonl，
-   异常不吞、第一个失败点高亮；tokens 一律截断输出。6 个测试。
-
-   工具：signer/passport_trace.js（模块级插桩，含 XHR/fetch/axios 全捕获）、
-   signer/passport_login_svc.js（直接调用 J0h 登录服务）、tools/probe_trace.py。
-
-   121 个测试通过。
+128 个测试通过。
