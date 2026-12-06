@@ -14,6 +14,34 @@ def _cmd_login(args: argparse.Namespace) -> int:
     from . import auth
 
     session = Session.load(args.session)
+    if args.sms:
+        from .sms_login import LoginError, SmsLogin
+
+        flow = SmsLogin(session)
+        try:
+            out = flow.start(args.sms, existing_account=not args.new_account)
+        except LoginError as e:
+            print("cannot send the SMS: %s" % e)
+            if e.hint:
+                print("  -> %s" % e.hint)
+            return 1
+        if out["stage"] == "captcha":
+            print("需要滑块验证：%s" % out.get("message", ""))
+            print("  滑块页面还没接这个流程，改用 Cookie 导入更快：")
+            print("  python -m doubao_client login --cookie-file curl.txt")
+            return 2
+        print("%s" % (out.get("message") or "验证码已发送"))
+        code = args.code or input("短信验证码: ").strip()
+        try:
+            session = flow.submit(args.sms, code)
+        except LoginError as e:
+            print("login failed: %s" % e)
+            if e.hint:
+                print("  -> %s" % e.hint)
+            return 1
+        path = session.save(args.session)
+        print("login ok, %d cookies saved to %s" % (len(session.cookies), path))
+        return 0
     if args.curl:
         session = auth.import_cookies(session, curl=args.curl)
         session.save(args.session)
@@ -150,6 +178,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pl = sub.add_parser("login", help="QR login (headless) or import cookies")
+    pl.add_argument("--sms", default="", help="phone number: log in with an SMS code")
+    pl.add_argument("--code", default="", help="SMS code (prompted for when omitted)")
+    pl.add_argument("--new-account", action="store_true",
+                    help="use the sign-up flow (type 34) instead of login (type 7)")
     pl.add_argument("--cookies", default="", help="cookie header string: a=1; b=2 (or a cURL command)")
     pl.add_argument("--curl", default="", help="a pasted `curl ...` command (Copy as cURL)")
     pl.add_argument("--cookie-file", default="", help="json dict/list, Netscape cookies.txt, or a saved cURL command")

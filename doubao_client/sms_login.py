@@ -1,0 +1,170 @@
+"""Phone + SMS login using the client's own passport routes and `type` values.
+
+Corrected against the bundle (`e00092_94.js`, module surface `o.oO` / `o.P0`):
+
+    SEND_MOBILE_CODE    /passport/send_activation_code/       (+ /v2/)
+    CHECK_MOBILE_CODE   /passport/check_activation_code/
+    SMS_LOGIN           /passport/quick_login/                (+ /v2/)
+    CHECK_LOGIN         /passport/check_login/
+    AUTH_LOGIN          /passport/auth/login/
+    BIND_WITH_MOBILE_LOGIN  /passport/auth/bind_with_mobile_login/
+
+Three distinct `type` values are in use, and picking the wrong one is not a
+cosmetic mistake — it changes which upstream flow runs:
+
+    type 7   login send-code  + SMS_LOGIN        (existing account)
+    type 34  not-logged-in send-code + CHECK_MOBILE_CODE
+    type 1   verifyMobile
+
+`encryptParams` is identity by default in the shipped build
+(`this.encryptParams = (e, t) => e`), so no encryption layer is needed.
+
+Known gate
+----------
+Every SMS route currently answers ``16 该应用无权限`` for the desktop aid
+(497858) — and for five other aid values — while ``/passport/web/get_qrcode/``
+answers ``22 非法应用`` only when that aid is present. So the routes and the
+`type` values above are right, but the *application identity* the desktop client
+uses is not accepted for the SMS flow. That is a server-side allowlist, not a
+parameter we can invent; the supported path remains cookie import.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any
+
+import requests
+
+from . import params
+from .session import Session
+
+BASE = params.BASE_URL
+
+ROUTES = {
+    "send_code": "/passport/send_activation_code/",
+    "send_code_v2": "/passport/send_activation_code/v2/",
+    "check_code": "/passport/check_activation_code/",
+    "sms_login": "/passport/quick_login/",
+    "sms_login_v2": "/passport/quick_login/v2/",
+    "check_login": "/passport/check_login/",
+    "auth_login": "/passport/auth/login/",
+    "bind_mobile": "/passport/auth/bind_with_mobile_login/",
+    "csrf": "/passport/safe/csrf_token/",
+}
+
+# Which `type` belongs to which flow (see module docstring).
+TYPE_LOGIN_SEND = 7
+TYPE_ANON_SEND = 34
+TYPE_VERIFY_MOBILE = 1
+
+BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36")
+
+
+class LoginError(RuntimeError):
+    def __init__(self, message: str, *, code: int = 0, hint: str = "") -> None:
+        super().__init__(message)
+        self.code = code
+        self.hint = hint
+
+
+@dataclass
+class SmsLogin:
+    """Client-shaped SMS login. Call `start`, then `submit`."""
+
+    session: Session = field(default_factory=Session)
+    http: requests.Session = field(default_factory=requests.Session)
+
+    def __post_init__(self) -> None:
+        self.http.headers.update({
+            "User-Agent": BROWSER_UA,
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+            "Content-Type": "application/json; encoding=utf-8",
+            "Referer": BASE + "/chat/",
+            "Origin": BASE,
+        })
+        if self.session.cookies:
+            self.http.cookies.update(self.session.cookies)
+
+    # -- plumbing ---------------------------------------------------------- #
+    def _query(self) -> dict[str, str]:
+        q = {k: str(v) for k, v in params.common_params(self.session).items()}
+        # passport rejects the desktop real_aid with 22 非法应用
+        q.pop("real_aid", None)
+        return q
+
+    def _csrf(self) -> str:
+        token = self.session.cookies.get("passport_csrf_token") or ""
+        if token:
+            return token
+        try:
+            r = self.http.get(BASE + ROUTES["csrf"], params=self._query(), timeout=20)
+            data = r.json().get("data") or {}
+            token = data.get("passport_csrf_token") or ""
+        except Exception:
+            token = ""
+        if token:
+            self.session.cookies["passport_csrf_token"] = token
+            self.http.cookies.set("passport_csrf_token", token, domain=".doubao.com")
+        return token
+
+    def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        csrf = self._csrf()
+        headers = {"x-tt-passport-csrf-token": csrf} if csrf else {}
+        r = self.http.post(BASE + path, params=self._query(), headers=headers,
+                           data=json.dumps(body).encode(), timeout=30)
+        try:
+            return r.json()
+        except ValueError:
+            return {"_raw": (r.text or "")[:300]}
+
+    @staticmethod
+    def _verdict(payload: dict[str, Any]) -> tuple[int, str]:
+        data = payload.get("data")
+        if isinstance(data, dict):
+            return int(data.get("error_code") or 0), str(data.get("description") or "")
+        return int(payload.get("error_code") or 0), str(payload.get("message") or "")
+
+    # -- flow -------------------------------------------------------------- #
+    def start(self, mobile: str, *, existing_account: bool = True) -> dict[str, Any]:
+        """Ask for an SMS. `existing_account` selects type 7 vs type 34."""
+        mobile = (mobile or "").strip()
+        if not (mobile.isdigit() and len(mobile) == 11):
+            raise LoginError("手机号要 11 位数字")
+        body = {"mobile": mobile,
+                "type": TYPE_LOGIN_SEND if existing_account else TYPE_ANON_SEND}
+        payload = self._post(ROUTES["send_code"], body)
+        code, desc = self._verdict(payload)
+        if code == 1105:
+            return {"stage": "captcha", "code": code, "message": desc,
+                    "decision": (payload.get("data") or {}).get(
+                        "verify_center_decision_conf", ""),
+                    "verify_ticket": (payload.get("data") or {}).get("verify_ticket", "")}
+        if code == 16:
+            raise LoginError(
+                "%s (error_code=16)" % (desc or "该应用无权限"),
+                code=code,
+                hint="the desktop aid is not allow-listed for the SMS flow; "
+                     "import cookies instead (python -m doubao_client login --cookie-file …)")
+        if code:
+            raise LoginError("%s (error_code=%s)" % (desc or "发送失败", code), code=code)
+        return {"stage": "sent", "code": 0, "message": desc or "验证码已发送"}
+
+    def submit(self, mobile: str, code: str) -> Session:
+        """Exchange the SMS code for a session."""
+        payload = self._post(ROUTES["sms_login"],
+                             {"mobile": mobile.strip(), "code": code.strip(),
+                              "type": TYPE_LOGIN_SEND})
+        err, desc = self._verdict(payload)
+        if err:
+            raise LoginError("%s (error_code=%s)" % (desc or "登录失败", err), code=err)
+        self.session.cookies.update(
+            {c.name: c.value for c in self.http.cookies
+             if (c.domain or "").lstrip(".").endswith("doubao.com")})
+        if not self.session.has_login():
+            raise LoginError("登录接口返回成功，但没有拿到 sessionid",
+                             hint="the response may require a second verification step")
+        return self.session
