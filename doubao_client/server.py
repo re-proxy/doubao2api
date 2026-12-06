@@ -50,7 +50,7 @@ QR_STATE: dict[str, Any] = {"login": None, "ticket": "", "png": b"", "expires": 
 
 # Remembers the phone number between /login/start and /login/code, so the browser
 # does not have to send it twice.
-MobileState: dict[str, str] = {"mobile": ""}
+MobileState: dict[str, str] = {"mobile": "", "country": ""}
 
 # Phone+SMS login (slider solved by the human, in their own browser).
 LOGIN_STATE: dict[str, Any] = {"flow": None, "lock": threading.Lock()}
@@ -285,13 +285,20 @@ class Handler(BaseHTTPRequestHandler):
             if not self._authed_or_loopback():
                 return self._json(401, {"error": {"message": "invalid api key", "type": "auth"}})
             if path == "/login":
-                from .login_flow import CAPTCHA_CDN
+                import json as _json
 
-                html = (LOGIN_PAGE.replace("__CDN__", CAPTCHA_CDN)
+                from .countries import compact
+
+                # the country table is injected so the page can offer the same
+                # searchable selector the desktop client has
+                html = (LOGIN_PAGE
+                        .replace("__COUNTRIES__",
+                                 _json.dumps(compact(), ensure_ascii=False))
                         .replace("__T__", str(int(time.time())))).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(html)))
+                self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 return self.wfile.write(html)
             if path == "/login/qr":
@@ -358,18 +365,21 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/login/start":
                 mobile = str(body.get("mobile") or "").strip()
+                country = str(body.get("country_code") or "").strip()
                 out = flow.start(mobile,
-                                 existing_account=not bool(body.get("new_account")))
-                MobileState["mobile"] = mobile
+                                 existing_account=not bool(body.get("new_account")),
+                                 country_code=country)
+                MobileState["mobile"] = flow.mobile or mobile
+                MobileState["country"] = country
                 return self._json(200, {
                     "ok": True,
                     "stage": out.get("stage"),
                     "message": out.get("message", ""),
                     "mobile_masked": (mobile[:3] + "****" + mobile[-4:]
-                                      if len(mobile) == 11 else ""),
+                                      if len(mobile) >= 7 else ""),
                 })
             if path == "/login/code":
-                mobile = str(body.get("mobile") or MobileState.get("mobile") or "").strip()
+                mobile = MobileState.get("mobile") or str(body.get("mobile") or "")
                 code = str(body.get("code") or "").strip()
                 session = flow.submit(mobile, code)
                 client.session.cookies.update(session.cookies)

@@ -95,7 +95,18 @@ class StartTest(unittest.TestCase):
         with self.assertRaises(sms_login.LoginError) as ctx:
             flow.start("13800138000")
         self.assertEqual(ctx.exception.code, 1003)
-        self.assertIn("11 位", ctx.exception.hint)
+        self.assertIn("国家", ctx.exception.hint)
+
+    def test_country_code_composes_the_number(self):
+        """A non-CN country prefixes its dial code, as the client does."""
+        flow = make([{"data": {"error_code": 0}}])
+        out = flow.start("91234567", country_code="HK")
+        self.assertEqual(out["mobile"], "852 91234567")
+
+    def test_china_keeps_bare_digits(self):
+        flow = make([{"data": {"error_code": 0}}])
+        out = flow.start("13800138000", country_code="CN")
+        self.assertEqual(out["mobile"], "13800138000")
 
     def test_exactly_one_upstream_request(self):
         """Retrying encodings caused 7 访问太频繁, so start() must send once."""
@@ -104,16 +115,16 @@ class StartTest(unittest.TestCase):
             flow.start("13800138000")
         self.assertEqual(len(flow.http.calls), 1)
 
-    def test_bare_digits_are_sent(self):
+    def test_bare_digits_are_sent_without_country(self):
         flow = make([{"data": {"error_code": 0, "description": "验证码已发送"}}])
         out = flow.start("13800138000")
         self.assertEqual(out["stage"], "sent")
         self.assertEqual(out["mobile"], "13800138000")
         self.assertEqual(flow.mobile, "13800138000")
 
-    def test_886_prefix_is_normalised(self):
+    def test_13_digit_86_prefix_normalises(self):
         flow = make([{"data": {"error_code": 0}}])
-        out = flow.start("8613800138000")
+        out = flow.start("8613800138000", country_code="CN")
         self.assertEqual(out["mobile"], "13800138000")
 
     def test_too_frequent_is_explained(self):

@@ -100,6 +100,39 @@ def mobile_variants(raw: str, *, all_formats: bool = False) -> list[str]:
     return [bare, "+" + bare]
 
 
+def compose_mobile(local: str, iso: str = "") -> str:
+    """Turn "a country + a local number" into the string the client posts.
+
+    The passport UI shows a country selector and its error context does
+    ``country_code: e.split(" ")?.[0]``, so the value it submits is
+    ``"<dial code> <local number>"``. For mainland China the bare digits also
+    work, so those are used directly to keep the request minimal.
+    """
+    local = "".join(ch for ch in (local or "") if ch.isdigit())
+    if not local:
+        return ""
+    iso = (iso or "").upper()
+    dial = ""
+    if iso:
+        try:
+            from .countries import dial_code
+
+            dial = dial_code(iso)
+        except Exception:
+            dial = ""
+    # a user may paste the full international form; drop the dial code so we do
+    # not end up with "86 8613800138000"
+    if dial and local.startswith(dial) and len(local) > len(dial) + 5:
+        local = local[len(dial):]
+    if not dial:
+        if len(local) == 13 and local.startswith("86"):
+            local = local[2:]
+        return local
+    if dial == "86" and len(local) == 11:
+        return local                            # mainland: bare digits are fine
+    return "%s %s" % (dial, local)
+
+
 class LoginError(RuntimeError):
     def __init__(self, message: str, *, code: int = 0, hint: str = "") -> None:
         super().__init__(message)
@@ -169,20 +202,20 @@ class SmsLogin:
         return int(payload.get("error_code") or 0), str(payload.get("message") or "")
 
     # -- flow -------------------------------------------------------------- #
-    def start(self, mobile: str, *, existing_account: bool = True) -> dict[str, Any]:
+    def start(self, mobile: str, *, existing_account: bool = True,
+              country_code: str = "") -> dict[str, Any]:
         """Ask for an SMS. `existing_account` selects type 7 vs type 34.
 
         Exactly one upstream request: retrying with other encodings made the
         service answer 7 访问太频繁, which is worse than a clear error.
         """
-        variants = mobile_variants(mobile)
-        if not variants:
-            raise LoginError("手机号要 11 位数字")
-        digits = "".join(ch for ch in mobile if ch.isdigit())
-        if not (len(digits) == 11 or (len(digits) == 13 and digits.startswith("86"))):
-            raise LoginError("手机号要 11 位数字（例如 13812345678），不要带 +86 或空格")
+        candidate = compose_mobile(mobile, country_code)
+        if not candidate:
+            raise LoginError("手机号要填数字")
+        if not country_code and not (len(candidate) == 11 or
+                                     (len(candidate) == 13 and candidate.startswith("86"))):
+            raise LoginError("请先选择国家/区号，再填本地号码")
 
-        candidate = variants[0]
         body = {"mobile": candidate,
                 "type": TYPE_LOGIN_SEND if existing_account else TYPE_ANON_SEND}
         payload = self._post(ROUTES["send_code"], body)
@@ -207,9 +240,9 @@ class SmsLogin:
         if code in (1002, 1003):
             raise LoginError(
                 "%s (error_code=%s)" % (desc or "手机号错误", code), code=code,
-                hint="填入 11 位手机号，只写数字（例如 13812345678），不要带 +86、"
-                     "空格或横线。If it still fails, check the same number can log "
-                     "in at www.doubao.com.")
+                hint="检查所选国家/区号是否正确，并只填本地号码（纯数字，不含区号）。"
+                     "If it still fails, check the same number can log in at "
+                     "www.doubao.com.")
         if code == 16:
             raise LoginError(
                 "%s (error_code=16)" % (desc or "该应用无权限"), code=code,

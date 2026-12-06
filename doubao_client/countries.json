@@ -1,0 +1,1514 @@
+[
+{
+"en": "China mainland",
+"cn": "中国",
+"iso": "CN",
+"code": "86",
+"py": "zhongguo"
+},
+{
+"en": "Albania",
+"cn": "阿尔巴尼亚",
+"iso": "AL",
+"code": "355",
+"py": "aerbaniya"
+},
+{
+"en": "Algeria",
+"cn": "阿尔及利亚",
+"iso": "DZ",
+"code": "213",
+"py": "aerjiliya"
+},
+{
+"en": "Afghanistan",
+"cn": "阿富汗",
+"iso": "AF",
+"code": "93",
+"py": "afuhan"
+},
+{
+"en": "Argentina",
+"cn": "阿根廷",
+"iso": "AR",
+"code": "54",
+"py": "agenting"
+},
+{
+"en": "Ireland",
+"cn": "爱尔兰",
+"iso": "IE",
+"code": "353",
+"py": "aierlan"
+},
+{
+"en": "Egypt",
+"cn": "埃及",
+"iso": "EG",
+"code": "20",
+"py": "aiji"
+},
+{
+"en": "Ethiopia",
+"cn": "埃塞俄比亚",
+"iso": "ET",
+"code": "251",
+"py": "aisaiebiya"
+},
+{
+"en": "Estonia",
+"cn": "爱沙尼亚",
+"iso": "EE",
+"code": "372",
+"py": "aishaniya"
+},
+{
+"en": "United Arab Emirates",
+"cn": "阿拉伯联合酋长国",
+"iso": "AE",
+"code": "971",
+"py": "alabolianheqiuchangguo"
+},
+{
+"en": "Aruba",
+"cn": "阿鲁巴",
+"iso": "AW",
+"code": "297",
+"py": "aluba"
+},
+{
+"en": "Oman",
+"cn": "阿曼",
+"iso": "OM",
+"code": "968",
+"py": "aman"
+},
+{
+"en": "Andorra",
+"cn": "安道尔",
+"iso": "AD",
+"code": "376",
+"py": "andaoer"
+},
+{
+"en": "Angola",
+"cn": "安哥拉",
+"iso": "AO",
+"code": "244",
+"py": "angela"
+},
+{
+"en": "Anguilla",
+"cn": "安圭拉",
+"iso": "AI",
+"code": "1264",
+"py": "anguila"
+},
+{
+"en": "Antigua and Barbuda",
+"cn": "安提瓜和巴布达",
+"iso": "AG",
+"code": "1268",
+"py": "antiguahebabuda"
+},
+{
+"en": "Australia",
+"cn": "澳大利亚",
+"iso": "AU",
+"code": "61",
+"py": "aodaliya"
+},
+{
+"en": "Austria",
+"cn": "奥地利",
+"iso": "AT",
+"code": "43",
+"py": "aodili"
+},
+{
+"en": "Azerbaijan",
+"cn": "阿塞拜疆",
+"iso": "AZ",
+"code": "994",
+"py": "asaibaijiang"
+},
+{
+"en": "Barbados",
+"cn": "巴巴多斯",
+"iso": "BB",
+"code": "1246",
+"py": "babaduosi"
+},
+{
+"en": "Papua New Guinea",
+"cn": "巴布亚新几内亚",
+"iso": "PG",
+"code": "675",
+"py": "babuyaxinjineiya"
+},
+{
+"en": "Bahamas",
+"cn": "巴哈马",
+"iso": "BS",
+"code": "1242",
+"py": "bahama"
+},
+{
+"en": "Belarus",
+"cn": "白俄罗斯",
+"iso": "BY",
+"code": "375",
+"py": "baieluosi"
+},
+{
+"en": "Bermuda",
+"cn": "百慕大群岛",
+"iso": "BM",
+"code": "1441",
+"py": "baimudaqundao"
+},
+{
+"en": "Pakistan",
+"cn": "巴基斯坦",
+"iso": "PK",
+"code": "92",
+"py": "bajisitan"
+},
+{
+"en": "Paraguay",
+"cn": "巴拉圭",
+"iso": "PY",
+"code": "595",
+"py": "balagui"
+},
+{
+"en": "Palestine",
+"cn": "巴勒斯坦",
+"iso": "BL",
+"code": "970",
+"py": "balesitan"
+},
+{
+"en": "Bahrain",
+"cn": "巴林",
+"iso": "BH",
+"code": "973",
+"py": "balin"
+},
+{
+"en": "Panama",
+"cn": "巴拿马",
+"iso": "PA",
+"code": "507",
+"py": "banama"
+},
+{
+"en": "Bulgaria",
+"cn": "保加利亚",
+"iso": "BG",
+"code": "359",
+"py": "baojialiya"
+},
+{
+"en": "Brazil",
+"cn": "巴西",
+"iso": "BR",
+"code": "55",
+"py": "baxi"
+},
+{
+"en": "Benin",
+"cn": "贝宁",
+"iso": "BJ",
+"code": "229",
+"py": "beining"
+},
+{
+"en": "Belgium",
+"cn": "比利时",
+"iso": "BE",
+"code": "32",
+"py": "bilishi"
+},
+{
+"en": "Peru",
+"cn": "秘鲁",
+"iso": "PE",
+"code": "51",
+"py": "bilu"
+},
+{
+"en": "Iceland",
+"cn": "冰岛",
+"iso": "IS",
+"code": "354",
+"py": "bingdao"
+},
+{
+"en": "Botswana",
+"cn": "博茨瓦纳",
+"iso": "BW",
+"code": "267",
+"py": "bociwana"
+},
+{
+"en": "Puerto Rico",
+"cn": "波多黎各",
+"iso": "PR",
+"code": "1787",
+"py": "boduolige"
+},
+{
+"en": "Poland",
+"cn": "波兰",
+"iso": "PL",
+"code": "48",
+"py": "bolan"
+},
+{
+"en": "Bolivia",
+"cn": "玻利维亚",
+"iso": "BO",
+"code": "591",
+"py": "boliweiya"
+},
+{
+"en": "Belize",
+"cn": "伯利兹",
+"iso": "BZ",
+"code": "501",
+"py": "bolizi"
+},
+{
+"en": "Bosnia and Herzegovina",
+"cn": "波斯尼亚和黑塞哥维那",
+"iso": "BA",
+"code": "387",
+"py": "bosiniyaheheisaigeweina"
+},
+{
+"en": "Bhutan",
+"cn": "不丹",
+"iso": "BT",
+"code": "975",
+"py": "budan"
+},
+{
+"en": "Burkina Faso",
+"cn": "布基纳法索",
+"iso": "BF",
+"code": "226",
+"py": "bujinafasuo"
+},
+{
+"en": "Burundi",
+"cn": "布隆迪",
+"iso": "BI",
+"code": "257",
+"py": "bulongdi"
+},
+{
+"en": "Equatorial Guinea",
+"cn": "赤道几内亚",
+"iso": "GQ",
+"code": "240",
+"py": "chidaojineiya"
+},
+{
+"en": "Denmark",
+"cn": "丹麦",
+"iso": "DK",
+"code": "45",
+"py": "danmai"
+},
+{
+"en": "Germany",
+"cn": "德国",
+"iso": "DE",
+"code": "49",
+"py": "deguo"
+},
+{
+"en": "Timor-Leste",
+"cn": "东帝汶",
+"iso": "TL",
+"code": "670",
+"py": "dongdiwen"
+},
+{
+"en": "Togo",
+"cn": "多哥",
+"iso": "TG",
+"code": "228",
+"py": "duoge"
+},
+{
+"en": "Dominica",
+"cn": "多米尼加",
+"iso": "DM",
+"code": "1767",
+"py": "duominijia"
+},
+{
+"en": "Dominican Republic",
+"cn": "多米尼加共和国",
+"iso": "DO",
+"code": "1809",
+"py": "duominijiagongheguo"
+},
+{
+"en": "Ecuador",
+"cn": "厄瓜多尔",
+"iso": "EC",
+"code": "593",
+"py": "eguaduoer"
+},
+{
+"en": "Eritrea",
+"cn": "厄立特里亚",
+"iso": "ER",
+"code": "291",
+"py": "eliteliya"
+},
+{
+"en": "Russia",
+"cn": "俄罗斯",
+"iso": "RU",
+"code": "7",
+"py": "eluosi"
+},
+{
+"en": "France",
+"cn": "法国",
+"iso": "FR",
+"code": "33",
+"py": "faguo"
+},
+{
+"en": "Faroe Islands",
+"cn": "法罗群岛",
+"iso": "FO",
+"code": "298",
+"py": "faluoqundao"
+},
+{
+"en": "French Polynesia",
+"cn": "法属波利尼西亚",
+"iso": "PF",
+"code": "689",
+"py": "fashubolinixiya"
+},
+{
+"en": "French Guiana",
+"cn": "法属圭亚那",
+"iso": "GF",
+"code": "594",
+"py": "fashuguiyana"
+},
+{
+"en": "Fiji",
+"cn": "斐济",
+"iso": "FJ",
+"code": "679",
+"py": "feiji"
+},
+{
+"en": "Philippines",
+"cn": "菲律宾",
+"iso": "PH",
+"code": "63",
+"py": "feilvbin"
+},
+{
+"en": "Finland",
+"cn": "芬兰",
+"iso": "FI",
+"code": "358",
+"py": "fenlan"
+},
+{
+"en": "Gambia",
+"cn": "冈比亚",
+"iso": "GM",
+"code": "220",
+"py": "gangbiya"
+},
+{
+"en": "Republic Of The Congo",
+"cn": "刚果共和国",
+"iso": "CG",
+"code": "242",
+"py": "gangguogongheguo"
+},
+{
+"en": "Democratic Republic of the Congo",
+"cn": "刚果民主共和国",
+"iso": "CD",
+"code": "243",
+"py": "gangguominzhugongheguo"
+},
+{
+"en": "Greenland",
+"cn": "格陵兰岛",
+"iso": "GL",
+"code": "299",
+"py": "gelinglandao"
+},
+{
+"en": "Grenada",
+"cn": "格林纳达",
+"iso": "GD",
+"code": "1473",
+"py": "gelinnada"
+},
+{
+"en": "Georgia",
+"cn": "格鲁吉亚",
+"iso": "GE",
+"code": "995",
+"py": "gelujiya"
+},
+{
+"en": "Colombia",
+"cn": "哥伦比亚",
+"iso": "CO",
+"code": "57",
+"py": "gelunbiya"
+},
+{
+"en": "Costa Rica",
+"cn": "哥斯达黎加",
+"iso": "CR",
+"code": "506",
+"py": "gesidalijia"
+},
+{
+"en": "Guadeloupe",
+"cn": "瓜德罗普岛",
+"iso": "GP",
+"code": "590",
+"py": "guadeluopudao"
+},
+{
+"en": "Guatemala",
+"cn": "瓜地马拉",
+"iso": "GT",
+"code": "502",
+"py": "guadimala"
+},
+{
+"en": "Guam",
+"cn": "关岛",
+"iso": "GU",
+"code": "1671",
+"py": "guandao"
+},
+{
+"en": "Cuba",
+"cn": "古巴",
+"iso": "CU",
+"code": "53",
+"py": "guba"
+},
+{
+"en": "Guyana",
+"cn": "圭亚那",
+"iso": "GY",
+"code": "592",
+"py": "guiyana"
+},
+{
+"en": "Haiti",
+"cn": "海地",
+"iso": "HT",
+"code": "509",
+"py": "haidi"
+},
+{
+"en": "South Korea",
+"cn": "韩国",
+"iso": "KR",
+"code": "82",
+"py": "hanguo"
+},
+{
+"en": "Kazakhstan",
+"cn": "哈萨克斯坦",
+"iso": "KZ",
+"code": "7",
+"py": "hasakesitan"
+},
+{
+"en": "Montenegro",
+"cn": "黑山",
+"iso": "ME",
+"code": "382",
+"py": "heishan"
+},
+{
+"en": "Netherlands",
+"cn": "荷兰",
+"iso": "NL",
+"code": "31",
+"py": "helan"
+},
+{
+"en": "Honduras",
+"cn": "洪都拉斯",
+"iso": "HN",
+"code": "504",
+"py": "hongdulasi"
+},
+{
+"en": "Ghana",
+"cn": "加纳",
+"iso": "GH",
+"code": "233",
+"py": "jiana"
+},
+{
+"en": "Canada",
+"cn": "加拿大",
+"iso": "CA",
+"code": "1",
+"py": "jianada"
+},
+{
+"en": "Cambodia",
+"cn": "柬埔寨",
+"iso": "KH",
+"code": "855",
+"py": "jianpuzhai"
+},
+{
+"en": "Gabon",
+"cn": "加蓬",
+"iso": "GA",
+"code": "241",
+"py": "jiapeng"
+},
+{
+"en": "Djibouti",
+"cn": "吉布提",
+"iso": "DJ",
+"code": "253",
+"py": "jibuti"
+},
+{
+"en": "Czech",
+"cn": "捷克",
+"iso": "CZ",
+"code": "420",
+"py": "jieke"
+},
+{
+"en": "Kyrgyzstan",
+"cn": "吉尔吉斯斯坦",
+"iso": "KG",
+"code": "996",
+"py": "jierjisisitan"
+},
+{
+"en": "Kiribati",
+"cn": "基里巴斯",
+"iso": "KI",
+"code": "686",
+"py": "jilibasi"
+},
+{
+"en": "Zimbabwe",
+"cn": "津巴布韦",
+"iso": "ZW",
+"code": "263",
+"py": "jinbabuwei"
+},
+{
+"en": "Guinea",
+"cn": "几内亚",
+"iso": "GN",
+"code": "224",
+"py": "jineiya"
+},
+{
+"en": "Guinea-Bissau",
+"cn": "几内亚比绍共和国",
+"iso": "GW",
+"code": "245",
+"py": "jineiyabishaogongheguo"
+},
+{
+"en": "Cayman Islands",
+"cn": "开曼群岛",
+"iso": "KY",
+"code": "1345",
+"py": "kaimanqundao"
+},
+{
+"en": "Cape Verde",
+"cn": "开普",
+"iso": "CV",
+"code": "238",
+"py": "kaipu"
+},
+{
+"en": "Cameroon",
+"cn": "喀麦隆",
+"iso": "CM",
+"code": "237",
+"py": "kamailong"
+},
+{
+"en": "Qatar",
+"cn": "卡塔尔",
+"iso": "QA",
+"code": "974",
+"py": "kataer"
+},
+{
+"en": "Croatia",
+"cn": "克罗地亚",
+"iso": "HR",
+"code": "385",
+"py": "keluodiya"
+},
+{
+"en": "Comoros",
+"cn": "科摩罗",
+"iso": "KM",
+"code": "269",
+"py": "kemoluo"
+},
+{
+"en": "Kenya",
+"cn": "肯尼亚",
+"iso": "KE",
+"code": "254",
+"py": "kenniya"
+},
+{
+"en": "Kuwait",
+"cn": "科威特",
+"iso": "KW",
+"code": "965",
+"py": "keweite"
+},
+{
+"en": "Cook Islands",
+"cn": "库克群岛",
+"iso": "CK",
+"code": "682",
+"py": "kukequndao"
+},
+{
+"en": "Curacao",
+"cn": "库拉索",
+"iso": "CW",
+"code": "599",
+"py": "kulasuo"
+},
+{
+"en": "Lesotho",
+"cn": "莱索托",
+"iso": "LS",
+"code": "266",
+"py": "laisuotuo"
+},
+{
+"en": "Laos",
+"cn": "老挝",
+"iso": "LA",
+"code": "856",
+"py": "laozhua"
+},
+{
+"en": "Latvia",
+"cn": "拉脱维亚",
+"iso": "LV",
+"code": "371",
+"py": "latuoweiya"
+},
+{
+"en": "Lebanon",
+"cn": "黎巴嫩",
+"iso": "LB",
+"code": "961",
+"py": "libanen"
+},
+{
+"en": "Liberia",
+"cn": "利比里亚",
+"iso": "LR",
+"code": "231",
+"py": "libiliya"
+},
+{
+"en": "Libya",
+"cn": "利比亚",
+"iso": "LY",
+"code": "218",
+"py": "libiya"
+},
+{
+"en": "Liechtenstein",
+"cn": "列支敦士登",
+"iso": "LI",
+"code": "423",
+"py": "liezhidunshideng"
+},
+{
+"en": "Lithuania",
+"cn": "立陶宛",
+"iso": "LT",
+"code": "370",
+"py": "litaowan"
+},
+{
+"en": "R\\xe9union Island",
+"cn": "留尼汪",
+"iso": "RE",
+"code": "262",
+"py": "liuniwang"
+},
+{
+"en": "Romania",
+"cn": "罗马尼亚",
+"iso": "RO",
+"code": "40",
+"py": "luomaniya"
+},
+{
+"en": "Luxembourg",
+"cn": "卢森堡",
+"iso": "LU",
+"code": "352",
+"py": "lusenbao"
+},
+{
+"en": "Rwanda",
+"cn": "卢旺达",
+"iso": "RW",
+"code": "250",
+"py": "luwangda"
+},
+{
+"en": "Madagascar",
+"cn": "马达加斯加",
+"iso": "MG",
+"code": "261",
+"py": "madajiasijia"
+},
+{
+"en": "Maldives",
+"cn": "马尔代夫",
+"iso": "MV",
+"code": "960",
+"py": "maerdaifu"
+},
+{
+"en": "Malta",
+"cn": "马耳他",
+"iso": "MT",
+"code": "356",
+"py": "maerta"
+},
+{
+"en": "Malaysia",
+"cn": "马来西亚",
+"iso": "MY",
+"code": "60",
+"py": "malaixiya"
+},
+{
+"en": "Malawi",
+"cn": "马拉维",
+"iso": "MW",
+"code": "265",
+"py": "malawei"
+},
+{
+"en": "Mali",
+"cn": "马里",
+"iso": "ML",
+"code": "223",
+"py": "mali"
+},
+{
+"en": "Mauritius",
+"cn": "毛里求斯",
+"iso": "MU",
+"code": "230",
+"py": "maoliqiusi"
+},
+{
+"en": "Mauritania",
+"cn": "毛里塔尼亚",
+"iso": "MR",
+"code": "222",
+"py": "maolitaniya"
+},
+{
+"en": "Macedonia",
+"cn": "马其顿",
+"iso": "MK",
+"code": "389",
+"py": "maqidun"
+},
+{
+"en": "Martinique",
+"cn": "马提尼克",
+"iso": "MQ",
+"code": "596",
+"py": "matinike"
+},
+{
+"en": "Mayotte",
+"cn": "马约特",
+"iso": "YT",
+"code": "269",
+"py": "mayuete"
+},
+{
+"en": "United States",
+"cn": "美国",
+"iso": "US",
+"code": "1",
+"py": "meiguo"
+},
+{
+"en": "American Samoa",
+"cn": "美属萨摩亚",
+"iso": "AS",
+"code": "1684",
+"py": "meishusamoya"
+},
+{
+"en": "Virgin Islands, US",
+"cn": "美属维尔京群岛",
+"iso": "VI",
+"code": "1284",
+"py": "meishuweierjingqundao"
+},
+{
+"en": "Mongolia",
+"cn": "蒙古",
+"iso": "MN",
+"code": "976",
+"py": "menggu"
+},
+{
+"en": "Bangladesh",
+"cn": "孟加拉国",
+"iso": "BD",
+"code": "880",
+"py": "mengjialaguo"
+},
+{
+"en": "Montserrat",
+"cn": "蒙特塞拉特岛",
+"iso": "MS",
+"code": "1664",
+"py": "mengtesailatedao"
+},
+{
+"en": "Myanmar",
+"cn": "缅甸",
+"iso": "MM",
+"code": "95",
+"py": "miandian"
+},
+{
+"en": "Moldova",
+"cn": "摩尔多瓦",
+"iso": "MD",
+"code": "373",
+"py": "moerduowa"
+},
+{
+"en": "Morocco",
+"cn": "摩洛哥",
+"iso": "MA",
+"code": "212",
+"py": "moluoge"
+},
+{
+"en": "Monaco",
+"cn": "摩纳哥",
+"iso": "MC",
+"code": "377",
+"py": "monage"
+},
+{
+"en": "Mozambique",
+"cn": "莫桑比克",
+"iso": "MZ",
+"code": "258",
+"py": "mosangbike"
+},
+{
+"en": "Mexico",
+"cn": "墨西哥",
+"iso": "MX",
+"code": "52",
+"py": "moxige"
+},
+{
+"en": "Namibia",
+"cn": "纳米比亚",
+"iso": "NA",
+"code": "264",
+"py": "namibiya"
+},
+{
+"en": "South Africa",
+"cn": "南非",
+"iso": "ZA",
+"code": "27",
+"py": "nanfei"
+},
+{
+"en": "Nepal",
+"cn": "尼泊尔",
+"iso": "NP",
+"code": "977",
+"py": "niboer"
+},
+{
+"en": "Nicaragua",
+"cn": "尼加拉瓜",
+"iso": "NI",
+"code": "505",
+"py": "nijialagua"
+},
+{
+"en": "Niger",
+"cn": "尼日尔",
+"iso": "NE",
+"code": "227",
+"py": "nirier"
+},
+{
+"en": "Nigeria",
+"cn": "尼日利亚",
+"iso": "NG",
+"code": "234",
+"py": "niriliya"
+},
+{
+"en": "Norway",
+"cn": "挪威",
+"iso": "NO",
+"code": "47",
+"py": "nuowei"
+},
+{
+"en": "Palau",
+"cn": "帕劳",
+"iso": "PW",
+"code": "680",
+"py": "palao"
+},
+{
+"en": "Portugal",
+"cn": "葡萄牙",
+"iso": "PT",
+"code": "351",
+"py": "putaoya"
+},
+{
+"en": "Japan",
+"cn": "日本",
+"iso": "JP",
+"code": "81",
+"py": "riben"
+},
+{
+"en": "Sweden",
+"cn": "瑞典",
+"iso": "SE",
+"code": "46",
+"py": "ruidian"
+},
+{
+"en": "Switzerland",
+"cn": "瑞士",
+"iso": "CH",
+"code": "41",
+"py": "ruishi"
+},
+{
+"en": "El Salvador",
+"cn": "萨尔瓦多",
+"iso": "SV",
+"code": "503",
+"py": "saerwaduo"
+},
+{
+"en": "Serbia",
+"cn": "塞尔维亚",
+"iso": "RS",
+"code": "381",
+"py": "saierweiya"
+},
+{
+"en": "Sierra Leone",
+"cn": "塞拉利昂",
+"iso": "SL",
+"code": "232",
+"py": "sailaliang"
+},
+{
+"en": "Senegal",
+"cn": "塞内加尔",
+"iso": "SN",
+"code": "221",
+"py": "saineijiaer"
+},
+{
+"en": "Cyprus",
+"cn": "塞浦路斯",
+"iso": "CY",
+"code": "357",
+"py": "saipulusi"
+},
+{
+"en": "Seychelles",
+"cn": "塞舌尔",
+"iso": "SC",
+"code": "248",
+"py": "saisheer"
+},
+{
+"en": "Samoa",
+"cn": "萨摩亚",
+"iso": "WS",
+"code": "685",
+"py": "samoya"
+},
+{
+"en": "Saudi Arabia",
+"cn": "沙特阿拉伯",
+"iso": "SA",
+"code": "966",
+"py": "shatealabo"
+},
+{
+"en": "Saint Pierre and Miquelon",
+"cn": "圣彼埃尔和密克隆岛",
+"iso": "PM",
+"code": "508",
+"py": "shengbiaierhemikelongdao"
+},
+{
+"en": "Sao Tome and Principe",
+"cn": "圣多美和普林西比",
+"iso": "ST",
+"code": "239",
+"py": "shengduomeihepulinxibi"
+},
+{
+"en": "Saint Kitts and Nevis",
+"cn": "圣基茨和尼维斯",
+"iso": "KN",
+"code": "1869",
+"py": "shengjiciheniweisi"
+},
+{
+"en": "Saint Lucia",
+"cn": "圣露西亚",
+"iso": "LC",
+"code": "1758",
+"py": "shenglouxiya"
+},
+{
+"en": "Saint Maarten (Dutch Part)",
+"cn": "圣马丁岛（荷兰部分）",
+"iso": "SX",
+"code": "1721",
+"py": "shengmadingdaohelanbufen"
+},
+{
+"en": "San Marino",
+"cn": "圣马力诺",
+"iso": "SM",
+"code": "378",
+"py": "shengmalinuo"
+},
+{
+"en": "Saint Vincent and The Grenadines",
+"cn": "圣文森特和格林纳丁斯",
+"iso": "VC",
+"code": "1784",
+"py": "shengwensentehegelinnadingsi"
+},
+{
+"en": "Sri Lanka",
+"cn": "斯里兰卡",
+"iso": "LK",
+"code": "94",
+"py": "sililanka"
+},
+{
+"en": "Slovakia",
+"cn": "斯洛伐克",
+"iso": "SK",
+"code": "421",
+"py": "siluofake"
+},
+{
+"en": "Slovenia",
+"cn": "斯洛文尼亚",
+"iso": "SI",
+"code": "386",
+"py": "siluowenniya"
+},
+{
+"en": "Swaziland",
+"cn": "斯威士兰",
+"iso": "SZ",
+"code": "268",
+"py": "siweishilan"
+},
+{
+"en": "Sudan",
+"cn": "苏丹",
+"iso": "SD",
+"code": "249",
+"py": "sudan"
+},
+{
+"en": "Suriname",
+"cn": "苏里南",
+"iso": "SR",
+"code": "597",
+"py": "sulinan"
+},
+{
+"en": "Solomon Islands",
+"cn": "所罗门群岛",
+"iso": "SB",
+"code": "677",
+"py": "suoluomenqundao"
+},
+{
+"en": "Somalia",
+"cn": "索马里",
+"iso": "SO",
+"code": "252",
+"py": "suomali"
+},
+{
+"en": "Thailand",
+"cn": "泰国",
+"iso": "TH",
+"code": "66",
+"py": "taiguo"
+},
+{
+"en": "Tajikistan",
+"cn": "塔吉克斯坦",
+"iso": "TJ",
+"code": "992",
+"py": "tajikesitan"
+},
+{
+"en": "Tonga",
+"cn": "汤加",
+"iso": "TO",
+"code": "676",
+"py": "tangjia"
+},
+{
+"en": "Tanzania",
+"cn": "坦桑尼亚",
+"iso": "TZ",
+"code": "255",
+"py": "tansangniya"
+},
+{
+"en": "Turks and Caicos Islands",
+"cn": "特克斯和凯科斯群岛",
+"iso": "TC",
+"code": "1649",
+"py": "tekesihekaikesiqundao"
+},
+{
+"en": "Trinidad and Tobago",
+"cn": "特立尼达和多巴哥",
+"iso": "TT",
+"code": "1868",
+"py": "telinidaheduobage"
+},
+{
+"en": "Turkey",
+"cn": "土耳其",
+"iso": "TR",
+"code": "90",
+"py": "tuerqi"
+},
+{
+"en": "Turkmenistan",
+"cn": "土库曼斯坦",
+"iso": "TM",
+"code": "993",
+"py": "tukumansitan"
+},
+{
+"en": "Tunisia",
+"cn": "突尼斯",
+"iso": "TN",
+"code": "216",
+"py": "tunisi"
+},
+{
+"en": "Vanuatu",
+"cn": "瓦努阿图",
+"iso": "VU",
+"code": "678",
+"py": "wanuatu"
+},
+{
+"en": "Venezuela",
+"cn": "委内瑞拉",
+"iso": "VE",
+"code": "58",
+"py": "weineiruila"
+},
+{
+"en": "Brunei",
+"cn": "文莱",
+"iso": "BN",
+"code": "673",
+"py": "wenlai"
+},
+{
+"en": "Uganda",
+"cn": "乌干达",
+"iso": "UG",
+"code": "256",
+"py": "wuganda"
+},
+{
+"en": "Ukraine",
+"cn": "乌克兰",
+"iso": "UA",
+"code": "380",
+"py": "wukelan"
+},
+{
+"en": "Uruguay",
+"cn": "乌拉圭",
+"iso": "UY",
+"code": "598",
+"py": "wulagui"
+},
+{
+"en": "Uzbekistan",
+"cn": "乌兹别克斯坦",
+"iso": "UZ",
+"code": "998",
+"py": "wuzibiekesitan"
+},
+{
+"en": "Ivory Coast",
+"cn": "象牙海岸",
+"iso": "CI",
+"code": "225",
+"py": "xiangyahaian"
+},
+{
+"en": "Spain",
+"cn": "西班牙",
+"iso": "ES",
+"code": "34",
+"py": "xibanya"
+},
+{
+"en": "Greece",
+"cn": "希腊",
+"iso": "GR",
+"code": "30",
+"py": "xila"
+},
+{
+"en": "Singapore",
+"cn": "新加坡",
+"iso": "SG",
+"code": "65",
+"py": "xinjiapo"
+},
+{
+"en": "New Caledonia",
+"cn": "新喀里多尼亚",
+"iso": "NC",
+"code": "687",
+"py": "xinkaliduoniya"
+},
+{
+"en": "New Zealand",
+"cn": "新西兰",
+"iso": "NZ",
+"code": "64",
+"py": "xinxilan"
+},
+{
+"en": "Hungary",
+"cn": "匈牙利",
+"iso": "HU",
+"code": "36",
+"py": "xiongyali"
+},
+{
+"en": "Syria",
+"cn": "叙利亚",
+"iso": "SY",
+"code": "963",
+"py": "xuliya"
+},
+{
+"en": "Jamaica",
+"cn": "牙买加",
+"iso": "JM",
+"code": "1876",
+"py": "yamaijia"
+},
+{
+"en": "Armenia",
+"cn": "亚美尼亚",
+"iso": "AM",
+"code": "374",
+"py": "yameiniya"
+},
+{
+"en": "Yemen",
+"cn": "也门",
+"iso": "YE",
+"code": "967",
+"py": "yemen"
+},
+{
+"en": "Italy",
+"cn": "意大利",
+"iso": "IT",
+"code": "39",
+"py": "yidali"
+},
+{
+"en": "Iraq",
+"cn": "伊拉克",
+"iso": "IQ",
+"code": "964",
+"py": "yilake"
+},
+{
+"en": "Iran",
+"cn": "伊朗",
+"iso": "IR",
+"code": "98",
+"py": "yilang"
+},
+{
+"en": "India",
+"cn": "印度",
+"iso": "IN",
+"code": "91",
+"py": "yindu"
+},
+{
+"en": "Indonesia",
+"cn": "印度尼西亚",
+"iso": "ID",
+"code": "62",
+"py": "yindunixiya"
+},
+{
+"en": "United Kingdom",
+"cn": "英国",
+"iso": "GB",
+"code": "44",
+"py": "yingguo"
+},
+{
+"en": "Virgin Islands, British",
+"cn": "英属处女群岛",
+"iso": "VG",
+"code": "1340",
+"py": "yingshuchunvqundao"
+},
+{
+"en": "Israel",
+"cn": "以色列",
+"iso": "IL",
+"code": "972",
+"py": "yiselie"
+},
+{
+"en": "Jordan",
+"cn": "约旦",
+"iso": "JO",
+"code": "962",
+"py": "yuedan"
+},
+{
+"en": "Vietnam",
+"cn": "越南",
+"iso": "VN",
+"code": "84",
+"py": "yuenan"
+},
+{
+"en": "Zambia",
+"cn": "赞比亚",
+"iso": "ZM",
+"code": "260",
+"py": "zanbiya"
+},
+{
+"en": "Chad",
+"cn": "乍得",
+"iso": "TD",
+"code": "235",
+"py": "zhade"
+},
+{
+"en": "Gibraltar",
+"cn": "直布罗陀",
+"iso": "GI",
+"code": "350",
+"py": "zhibuluotuo"
+},
+{
+"en": "Chile",
+"cn": "智利",
+"iso": "CL",
+"code": "56",
+"py": "zhili"
+},
+{
+"en": "Central African Republic",
+"cn": "中非共和国",
+"iso": "CF",
+"code": "236",
+"py": "zhongfeigongheguo"
+},
+{
+"en": "Macau, China",
+"cn": "中国澳门",
+"iso": "MO",
+"code": "853",
+"py": "zhongguoaomen"
+},
+{
+"en": "Taiwan, China",
+"cn": "中国台湾",
+"iso": "TW",
+"code": "886",
+"py": "zhongguotaiwan"
+},
+{
+"en": "Hong Kong, China",
+"cn": "中国香港",
+"iso": "HK",
+"code": "852",
+"py": "zhongguoxianggang"
+}
+]
