@@ -56,7 +56,7 @@ SECRET_PATTERNS = [
 # Fixture values used to prove the importers work. They are obviously fake
 # (repeated alphabetic runs, "deadbeef", sequential hex) and appear only in tests.
 FIXTURE_VALUES = re.compile(
-    r"abc123def456|deadbeef|0123456789|xxxxxxxx|placeholder",
+    r"abc123def456|deadbeef|0123456789|xxxxxxxx|placeholder|TESTCSRF|TESTSESSION",
     re.I,
 )
 # a value made of one short hex run repeated ("3436" x n) is a test fixture too;
@@ -81,6 +81,14 @@ def is_fixture(rel: str, matched: str) -> bool:
     if FIXTURE_VALUES.search(matched):
         return True
     return _repeated_hex(matched.split("=", 1)[-1])
+
+
+# the audit's own test deliberately uses a number that must NOT be a placeholder
+SELF_TEST_FILE = "tests/test_audit_privacy.py"
+
+
+def _is_self_test(rel: str, value: str) -> bool:
+    return rel.replace("\\", "/") == SELF_TEST_FILE
 
 
 def git(*args: str) -> str:
@@ -117,6 +125,9 @@ def main() -> int:
             value = m.group(0)
             if value in PLACEHOLDER_PHONES:
                 seen.add(value)
+                continue
+            if _is_self_test(rel, value):
+                print("  self-test fixture in %s: %s" % (rel, value))
                 continue
             problems.append("%s: non-placeholder phone %s***%s"
                             % (rel, value[:3], value[-2:]))
