@@ -80,27 +80,24 @@ BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36")
 
 
-def mobile_variants(raw: str) -> list[str]:
-    """Ways the client may encode a phone number, most likely first.
+def mobile_variants(raw: str, *, all_formats: bool = False) -> list[str]:
+    """Ways the client may encode a phone number.
 
-    The passport UI has a country-code selector and its error context does
-    ``country_code: e.split(" ")?.[0]`` — i.e. the value it posts is
-    ``"<country> <number>"``, not a bare 11-digit string. So try both, and let the
-    server's verdict decide (1003 手机号错误 means "this string is not a phone").
+    Only the bare digits are tried by default: every extra attempt is another
+    upstream request, and the passport service answers 7 访问太频繁 when they
+    arrive in a burst. `all_formats` exists for offline diagnosis only.
     """
     digits = "".join(ch for ch in (raw or "") if ch.isdigit())
     if not digits:
         return []
-    out: list[str] = []
-    if len(digits) == 11:                      # mainland mobile
-        out += ["+86 " + digits, digits, "+86" + digits]
-    elif digits.startswith("86") and len(digits) == 13:
-        out += ["+86 " + digits[2:], digits[2:], "+" + digits]
-    else:
-        out += [digits, "+" + digits]
-    # dedupe, keep order
-    seen: set[str] = set()
-    return [v for v in out if not (v in seen or seen.add(v))]
+    if len(digits) == 13 and digits.startswith("86"):
+        digits = digits[2:]                    # normalise "+86138…" input
+    bare = digits
+    if not all_formats:
+        return [bare]
+    if len(bare) == 11:
+        return [bare, "+86 " + bare, "+86" + bare]
+    return [bare, "+" + bare]
 
 
 class LoginError(RuntimeError):
@@ -175,51 +172,49 @@ class SmsLogin:
     def start(self, mobile: str, *, existing_account: bool = True) -> dict[str, Any]:
         """Ask for an SMS. `existing_account` selects type 7 vs type 34.
 
-        Tries the plausible encodings of the number (see `mobile_variants`) and
-        accepts the first one the server does not call invalid. A wrong encoding
-        answers 1003 手机号错误, which is a *format* verdict, not a rejection of
-        the route — so it is safe to retry with another encoding.
+        Exactly one upstream request: retrying with other encodings made the
+        service answer 7 访问太频繁, which is worse than a clear error.
         """
         variants = mobile_variants(mobile)
         if not variants:
             raise LoginError("手机号要 11 位数字")
-        if len("".join(ch for ch in mobile if ch.isdigit())) != 11 \
-                and "".join(ch for ch in mobile if ch.isdigit())[:2] != "86":
-            raise LoginError("手机号要 11 位数字")
+        digits = "".join(ch for ch in mobile if ch.isdigit())
+        if not (len(digits) == 11 or (len(digits) == 13 and digits.startswith("86"))):
+            raise LoginError("手机号要 11 位数字（例如 13812345678），不要带 +86 或空格")
 
-        last: dict[str, Any] = {}
-        for candidate in variants:
-            body = {"mobile": candidate,
-                    "type": TYPE_LOGIN_SEND if existing_account else TYPE_ANON_SEND}
-            payload = self._post(ROUTES["send_code"], body)
-            code, desc = self._verdict(payload)
-            last = {"code": code, "message": desc, "mobile": candidate}
+        candidate = variants[0]
+        body = {"mobile": candidate,
+                "type": TYPE_LOGIN_SEND if existing_account else TYPE_ANON_SEND}
+        payload = self._post(ROUTES["send_code"], body)
+        code, desc = self._verdict(payload)
 
-            if code in (1002, 1003):
-                continue                      # wrong encoding; try the next shape
-            if code == 1105:
-                data = payload.get("data") or {}
-                self.mobile = candidate
-                return {"stage": "captcha", "code": code, "message": desc,
-                        "decision": data.get("verify_center_decision_conf", ""),
-                        "verify_ticket": data.get("verify_ticket", "")}
-            if code == 0:
-                self.mobile = candidate
-                return {"stage": "sent", "code": 0, "message": desc or "验证码已发送",
-                        "mobile": candidate}
-            if code == 16:
-                raise LoginError(
-                    "%s (error_code=16)" % (desc or "该应用无权限"), code=code,
-                    hint="wrong route: the desktop client uses /passport/web/send_code/")
-            raise LoginError("%s (error_code=%s)" % (desc or "发送失败", code), code=code)
-
-        # every encoding was judged invalid
-        raise LoginError(
-            "%s (error_code=%s)" % (last.get("message") or "手机号无效", last.get("code")),
-            code=int(last.get("code") or 0),
-            hint="upstream rejected every encoding of this number (%s). Check the "
-                 "digits are right and that the account can log in on doubao.com."
-                 % ", ".join(v[:3] + "…" for v in variants))
+        if code == 0:
+            self.mobile = candidate
+            return {"stage": "sent", "code": 0, "message": desc or "验证码已发送",
+                    "mobile": candidate}
+        if code == 1105:
+            data = payload.get("data") or {}
+            self.mobile = candidate
+            return {"stage": "captcha", "code": code,
+                    "message": desc or "需要滑块验证",
+                    "decision": data.get("verify_center_decision_conf", ""),
+                    "verify_ticket": data.get("verify_ticket", "")}
+        if code == 7:
+            raise LoginError(
+                "%s (error_code=7)" % (desc or "访问太频繁"), code=code,
+                hint="you (or the previous attempts) sent too many codes. Wait a "
+                     "minute or two before clicking 获取验证码 again.")
+        if code in (1002, 1003):
+            raise LoginError(
+                "%s (error_code=%s)" % (desc or "手机号错误", code), code=code,
+                hint="填入 11 位手机号，只写数字（例如 13812345678），不要带 +86、"
+                     "空格或横线。If it still fails, check the same number can log "
+                     "in at www.doubao.com.")
+        if code == 16:
+            raise LoginError(
+                "%s (error_code=16)" % (desc or "该应用无权限"), code=code,
+                hint="wrong route: the desktop client uses /passport/web/send_code/")
+        raise LoginError("%s (error_code=%s)" % (desc or "发送失败", code), code=code)
 
     def submit(self, mobile: str, code: str) -> Session:
         """Exchange the SMS code for a session.

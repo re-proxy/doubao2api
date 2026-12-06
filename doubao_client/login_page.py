@@ -25,6 +25,8 @@ LOGIN_PAGE = r"""<!doctype html><meta charset="utf-8">
  #diag{margin-top:16px;font:11px/1.5 ui-monospace,Consolas,monospace;color:#5d6675;
        white-space:pre-wrap;max-height:160px;overflow:auto;border-top:1px solid #232833;
        padding-top:10px}
+ .fmt{margin:6px 0 0;font-size:12px;color:#7c8698}
+ .fmt b{color:#c9a227}
 </style>
 <div class="card">
   <h1>登录豆包</h1>
@@ -33,7 +35,8 @@ LOGIN_PAGE = r"""<!doctype html><meta charset="utf-8">
   <div class="step on" id="s1">
     <label for="mobile">手机号</label>
     <input id="mobile" inputmode="numeric" maxlength="11"
-           placeholder="11 位手机号" autocomplete="tel">
+           placeholder="11 位数字，如 13812345678" autocomplete="tel">
+    <p class="fmt">只填 11 位数字：<b>不要带 +86、空格或横线</b></p>
     <button id="b1">获取验证码</button>
     <button class="ghost" id="bNew">我是新用户（注册流程）</button>
   </div>
@@ -68,22 +71,46 @@ async function post(url, body){
   return j;
 }
 
+let cooldown = 0;
+
 async function sendCode(isNew){
-  const mobile = $('mobile').value.trim();
-  if(!/^\d{11}$/.test(mobile)){ msg('请输入 11 位手机号', 'err'); return; }
+  const raw = $('mobile').value.trim();
+  // accept what people actually type, then keep only the digits
+  const mobile = raw.replace(/[^\d]/g, '').replace(/^86(?=\d{11}$)/, '');
+  if(mobile !== raw) $('mobile').value = mobile;
+  if(!/^\d{11}$/.test(mobile)){
+    msg('手机号要 11 位数字（例如 13812345678），不要带 +86 或空格', 'err');
+    return;
+  }
+  if(cooldown > 0){ msg('请等 ' + cooldown + ' 秒后再试', 'err'); return; }
+
   $('b1').disabled = true; $('bNew').disabled = true;
   msg('正在请求验证码…');
   const j = await post('/login/start', {mobile, new_account: !!isNew});
-  $('b1').disabled = false; $('bNew').disabled = false;
-  diag(JSON.stringify(j).slice(0, 400));
+  diag(JSON.stringify(j).slice(0, 300));
   if(!j.ok){
     msg(j.message || '发送失败', 'err');
     if(j.hint) diag('hint: ' + j.hint);
+    $('b1').disabled = false; $('bNew').disabled = false;
     return;
   }
-  msg(j.message || '验证码已发送到 ' + (j.mobile_masked||''), 'ok');
+  msg(j.message || '验证码已发送', 'ok');
   show('s2');
   $('code').focus();
+  // 60 秒内不允许重复请求：上游对突发会回 7 访问太频繁
+  cooldown = 60;
+  const tick = setInterval(() => {
+    cooldown -= 1;
+    if(cooldown <= 0){
+      clearInterval(tick);
+      $('b1').disabled = false; $('bNew').disabled = false;
+      $('b1').textContent = '获取验证码';
+      return;
+    }
+    $('b1').disabled = true; $('bNew').disabled = true;
+    $('b1').textContent = '重新获取 (' + cooldown + 's)';
+  }, 1000);
+  $('b1').textContent = '重新获取 (' + cooldown + 's)';
 }
 
 $('b1').onclick = () => sendCode(false);

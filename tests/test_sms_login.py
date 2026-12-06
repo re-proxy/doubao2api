@@ -90,39 +90,45 @@ class StartTest(unittest.TestCase):
         self.assertEqual(out["verify_ticket"], "VTIDEF")
 
     def test_invalid_mobile_is_reported_from_upstream(self):
-        """1003 on every encoding: route+params accepted, number itself rejected."""
-        flow = make([{"data": {"error_code": 1003, "description": "手机号错误，请重新填写"}}
-                     for _ in range(5)])
+        """1003: route+params accepted, the number itself rejected."""
+        flow = make([{"data": {"error_code": 1003, "description": "手机号错误，请重新填写"}}])
         with self.assertRaises(sms_login.LoginError) as ctx:
             flow.start("13800138000")
         self.assertEqual(ctx.exception.code, 1003)
-        self.assertIn("encoding", ctx.exception.hint.lower())
+        self.assertIn("11 位", ctx.exception.hint)
 
-    def test_first_encoding_wins_when_accepted(self):
-        """The client posts '+86 <number>'; if that works we stop immediately."""
+    def test_exactly_one_upstream_request(self):
+        """Retrying encodings caused 7 访问太频繁, so start() must send once."""
+        flow = make([{"data": {"error_code": 1003, "description": "手机号错误"}}])
+        with self.assertRaises(sms_login.LoginError):
+            flow.start("13800138000")
+        self.assertEqual(len(flow.http.calls), 1)
+
+    def test_bare_digits_are_sent(self):
         flow = make([{"data": {"error_code": 0, "description": "验证码已发送"}}])
         out = flow.start("13800138000")
         self.assertEqual(out["stage"], "sent")
-        self.assertEqual(out["mobile"], "+86 13800138000")
-        self.assertEqual(flow.mobile, "+86 13800138000")
-
-    def test_falls_back_to_bare_number(self):
-        """A 1003 on '+86 x' retries with the bare digits, and remembers which won."""
-        flow = make([
-            {"data": {"error_code": 1003, "description": "手机号错误"}},
-            {"data": {"error_code": 0, "description": "验证码已发送"}},
-        ])
-        out = flow.start("13800138000")
-        self.assertEqual(out["stage"], "sent")
         self.assertEqual(out["mobile"], "13800138000")
-        self.assertEqual(len(flow.http.calls), 2)
+        self.assertEqual(flow.mobile, "13800138000")
 
-    def test_mobile_variants_order(self):
-        v = sms_login.mobile_variants("13800138000")
-        self.assertEqual(v[0], "+86 13800138000")
-        self.assertIn("13800138000", v)
-        # a "+86" prefixed input normalises to the same set
-        self.assertEqual(sms_login.mobile_variants("8613800138000"), v)
+    def test_886_prefix_is_normalised(self):
+        flow = make([{"data": {"error_code": 0}}])
+        out = flow.start("8613800138000")
+        self.assertEqual(out["mobile"], "13800138000")
+
+    def test_too_frequent_is_explained(self):
+        flow = make([{"data": {"error_code": 7, "description": "访问太频繁，请稍后再试"}}])
+        with self.assertRaises(sms_login.LoginError) as ctx:
+            flow.start("13800138000")
+        self.assertEqual(ctx.exception.code, 7)
+        self.assertIn("wait", ctx.exception.hint.lower())
+
+    def test_mobile_variants_default_is_single(self):
+        self.assertEqual(sms_login.mobile_variants("13800138000"), ["13800138000"])
+        self.assertEqual(sms_login.mobile_variants("8613800138000"), ["13800138000"])
+        # the diagnostic mode still offers the alternatives
+        self.assertIn("+86 13800138000",
+                      sms_login.mobile_variants("13800138000", all_formats=True))
 
     def test_wrong_route_still_explains_itself(self):
         flow = make([{"data": {"error_code": 16, "description": "该应用无权限"}}])
