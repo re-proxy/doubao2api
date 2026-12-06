@@ -74,33 +74,20 @@ class LoginEndpointTest(unittest.TestCase):
     def test_login_page(self):
         with urllib.request.urlopen(self.url("/login"), timeout=5) as r:
             html = r.read().decode("utf-8")
-        # phone + SMS page: the slider widget is loaded from the vendor CDN
-        self.assertIn("secsdk-captcha", html)
+        # the SMS form: number + code, and a sign-up variant
         self.assertIn("/login/start", html)
         self.assertIn("/login/code", html)
+        self.assertIn("bNew", html)          # "I am a new user" button
 
-    def test_login_start_returns_challenge(self):
-        """The page must be able to reach the challenge endpoint (stubbed here)."""
-        fake = {"stage": "captcha", "message": "需要滑块",
-                "attempt": {"verify_conf": '{"subtype":"slide"}', "captcha_cdn": "x"}}
-
-        class Flow:
-            def start(self, mobile):
-                return fake
-
-        server.LOGIN_STATE["flow"] = Flow()
-        try:
-            req = urllib.request.Request(
-                self.url("/login/start"),
-                data=json.dumps({"mobile": "10000000000"}).encode(),
-                headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=5) as r:
-                data = json.loads(r.read())
-        finally:
-            server.LOGIN_STATE["flow"] = None
-        self.assertTrue(data["ok"])
-        self.assertEqual(data["stage"], "captcha")
-        self.assertIn("verify_conf", data["attempt"])
+    def test_slider_endpoint_is_retired(self):
+        req = urllib.request.Request(
+            self.url("/login/verify"),
+            data=json.dumps({"ticket": "x"}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            data = json.loads(r.read())
+        self.assertFalse(data["ok"])
+        self.assertIn("/login", data["message"])
 
     def test_qr_image(self):
         with urllib.request.urlopen(self.url("/login/qr?format=png"), timeout=5) as r:

@@ -48,6 +48,10 @@ history_for = TRANSCRIPTS.history
 QR_STATE: dict[str, Any] = {"login": None, "ticket": "", "png": b"", "expires": 0.0,
                             "lock": threading.Lock()}
 
+# Remembers the phone number between /login/start and /login/code, so the browser
+# does not have to send it twice.
+MobileState: dict[str, str] = {"mobile": ""}
+
 # Phone+SMS login (slider solved by the human, in their own browser).
 LOGIN_STATE: dict[str, Any] = {"flow": None, "lock": threading.Lock()}
 
@@ -69,252 +73,9 @@ def _new_qr_login(session: Session | None = None) -> Any:
     return QRLogin(session)
 
 
-LOGIN_PAGE = r"""<!doctype html><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>doubao2api-client · 登录</title>
-<style>
- :root{color-scheme:dark}
- body{font:15px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;min-height:100vh;
-      display:grid;place-items:center;background:#0f1115;color:#e8e8ea}
- .card{background:#171a21;border:1px solid #232833;border-radius:14px;padding:26px 28px;
-       width:min(430px,92vw);box-shadow:0 10px 40px #0008}
- h1{font-size:17px;margin:0 0 4px;font-weight:600}
- p.hint{margin:0 0 18px;color:#8b93a1;font-size:13px}
- label{display:block;font-size:13px;color:#9aa3b2;margin:12px 0 6px}
- input{width:100%;box-sizing:border-box;padding:11px 13px;border-radius:9px;border:1px solid #2b3140;
-       background:#0f1218;color:#e8e8ea;font-size:15px;letter-spacing:.5px}
- input:focus{outline:2px solid #3b6ef6;outline-offset:1px;border-color:#3b6ef6}
- button{margin-top:14px;width:100%;padding:11px;border:0;border-radius:9px;background:#3b6ef6;
-        color:#fff;font-size:15px;font-weight:600;cursor:pointer}
- button:disabled{background:#2b3140;color:#7c8698;cursor:default}
- .step{display:none}.step.on{display:block}
- #capwrap{margin-top:14px;min-height:60px}
- #msg{margin-top:14px;font-size:13px;min-height:20px;color:#9aa3b2;word-break:break-all}
- #msg.err{color:#ff7b72}
- #diag{margin-top:16px;font:11px/1.5 ui-monospace,Consolas,monospace;color:#5d6675;
-       white-space:pre-wrap;max-height:150px;overflow:auto;border-top:1px solid #232833;padding-top:10px}
-</style>
-<div class="card">
-  <h1>登录豆包</h1>
-  <p class="hint">手机号 + 短信验证码。需要滑块时在下面直接拖，会话会存到服务器上。</p>
-
-  <div class="step on" id="s1">
-    <label for="mobile">手机号</label>
-    <input id="mobile" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="tel">
-    <button id="b1">获取验证码</button>
-  </div>
-
-  <div class="step" id="s2">
-    <div id="capwrap"></div>
-    <div class="step" id="s2b">
-      <label for="code">短信验证码</label>
-      <input id="code" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="one-time-code">
-      <button id="b2">登录</button>
-    </div>
-  </div>
-
-  <div class="step" id="s3">
-    <p class="hint" style="color:#3fb950;margin:0">✅ 登录成功，会话已保存到服务器。</p>
-    <p class="hint" id="done-hint"></p>
-  </div>
-
-  <div id="msg"></div>
-  <div id="diag"></div>
-</div>
-<script>
-const $ = id => document.getElementById(id);
-const msg = (t, bad) => { const m=$('msg'); m.textContent=t||''; m.className = bad?'err':''; };
-const diag = t => { const d=$('diag'); d.textContent = (d.textContent + t + '\n').slice(-4000); };
-const show = id => { document.querySelectorAll('.step').forEach(e=>e.classList.remove('on')); $(id).classList.add('on'); };
-
-async function post(url, body){
-  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body||{})});
-  let j; try { j = await r.json(); } catch(e){ j = {ok:false, message:'bad response '+r.status}; }
-  if(!r.ok) j.ok = false;
-  return j;
-}
-
-let confTried = false;
-
-function loadSdk(cb){
-  // Only the SDK's own marker counts. Checking window.renderCaptcha was a bug:
-  // this page defines a function of that name, so the check passed before the
-  // script had loaded and we ended up calling ourselves (infinite recursion).
-  if (window.initVerifyCenter) return cb(true);
-  const s = document.createElement('script');
-  s.src = $('captchaCdn').value;
-  s.onload = () => { diag('captcha.js loaded'); cb(true); };
-  s.onerror = () => { diag('captcha.js FAILED to load'); cb(false); };
-  document.head.appendChild(s);
-}
-
-// Named differently from the vendor global on purpose: a top-level
-// `function renderCaptcha` would shadow window.renderCaptcha.
-function renderVerifyWidget(conf){
-  if (confTried) { diag('render already attempted; not retrying'); return false; }
-  confTried = true;
-  let data = null;
-  try { data = typeof conf === 'string' ? JSON.parse(conf) : conf; } catch(e) { diag('conf is not json: '+e.message); }
-  // aid must be an int and must live inside commonOptions: the SDK reads
-  // `options.commonOptions.aid` and rejects the render otherwise
-  // ("The parameter aid is required and of type int").
-  const AID = Number((data && data.aid) || 497858) || 497858;
-  const options = {
-    aid: AID,
-    commonOptions: { aid: AID, region: 'cn', language: 'zh' },
-    captchaOptions: { aid: AID },
-    verify_data: conf, verifyData: data, region: 'cn', language: 'zh',
-  };
-  const success = res => {
-    diag('successCb: ' + JSON.stringify(res).slice(0,400));
-    let ticket = '';
-    try {
-      if (typeof res === 'string') ticket = res;
-      else if (res) ticket = res.verify_ticket || res.ticket || res.verifyTicket
-                    || (res.data && (res.data.verify_ticket || res.data.ticket)) || '';
-    } catch(e) {}
-    // The callback only says "verified"; the ticket to send back is the one the
-    // challenge handed out (verify_center_decision_conf.verify_ticket).
-    if (!ticket && data && data.verify_ticket) {
-      ticket = data.verify_ticket;
-      diag('no ticket in callback -> using the challenge ticket');
-      // Enumerate everything that could still be holding the real ticket, so one
-      // more round settles it instead of guessing again.
-      try {
-        const vc2 = window.__vc;
-        if (vc2) {
-          for (const holder of ['myVerify', 'myOptions']) {
-            const o = vc2[holder];
-            if (!o) continue;
-            diag(holder + ' keys: ' + Object.keys(o).join(','));
-            for (const k of Object.keys(o)) {
-              try {
-                const v = o[k];
-                if (typeof v === 'function') {
-                  const r = v.call(o);
-                  if (typeof r === 'string' && r.length > 8) diag(holder + '.' + k + '() -> ' + r.slice(0, 60));
-                } else if (typeof v === 'string' && /VTIDEF|verify/i.test(v)) {
-                  diag(holder + '.' + k + ' = ' + v.slice(0, 60));
-                }
-              } catch(e) {}
-            }
-          }
-        }
-      } catch(e) { diag('enumerate failed: ' + e.message); }
-    }
-    if (!ticket) { try { ticket = window.getCaptchaWebId && '' || ''; } catch(e) {} }
-    if (ticket) submitTicket(ticket);
-    else msg('滑块通过但没拿到 ticket，看下面的诊断', true);
-  };
-  const closeCb = () => diag('closeCb fired');
-  const payload = { captchaOptions: { successCb: success, closeCb: closeCb }, successCb: success, closeCb: closeCb };
-  const box = $('capwrap');
-  // The widget mounts into a container; different builds read it from different
-  // keys, so offer all of the plausible ones.
-  const withBox = Object.assign({}, payload, options, {
-    container: box, el: box, element: box, mountNode: box,
-    captchaOptions: Object.assign({}, options.captchaOptions, payload.captchaOptions,
-                                  { container: box, el: box, element: box, mountNode: box }),
-  });
-  diag('capwrap before render: ' + box.childElementCount + ' children');
-
-  diag('globals: ' + ['initVerifyCenter','initVerifyOptions','renderCaptcha','verifySDK','SMS','autoRender','closeCaptcha','getCaptchaWebId']
-        .filter(k => typeof window[k] !== 'undefined').join(',') || 'none');
-  if (window.verifySDK) diag('verifySDK keys: ' + Object.keys(window.verifySDK).join(','));
-  if (window.renderCaptcha) diag('renderCaptcha source: ' + String(window.renderCaptcha).slice(0, 260).replace(/\s+/g,' '));
-  diag('script src: ' + $('captchaCdn').value);
-  diag('scripts on page: ' + [...document.scripts].map(s=>s.src||'(inline)').join(' | ').slice(0,300));
-
-  let vc = null;
-  try {
-    if (window.initVerifyCenter) vc = window.initVerifyCenter(options);
-    if (vc) { window.__vc = vc; diag('initVerifyCenter -> ' + (typeof vc) + ' keys: ' + Object.keys(vc || {}).join(',')); }
-  } catch(e) { diag('initVerifyCenter threw: ' + e.message); }
-
-  const tryCall = (label, fn) => {
-    try {
-      const r = fn();
-      if (r && typeof r.then === 'function') {
-        // renderCaptcha is async: a sync try/catch cannot see its failure, and
-        // an unhandled rejection just looks like "nothing happened".
-        diag(label + ' -> promise');
-        r.then(v => diag(label + ' resolved: ' + JSON.stringify(v || null).slice(0, 240)),
-               e => diag(label + ' REJECTED: ' + (e && (e.message || e.stack || e))))
-         .then(() => setTimeout(reportDom, 600));
-        return true;
-      }
-      diag(label + ' ok'); return true;
-    } catch(e) { diag(label + ' threw: ' + e.message); return false; }
-  };
-  // order matters: renderCaptcha is the documented entry; render/myVerify are fallbacks
-  if (vc && typeof vc.renderCaptcha === 'function' && tryCall('vc.renderCaptcha', () => vc.renderCaptcha(withBox))) return true;
-  if (vc && vc.myVerify && typeof vc.myVerify.renderCaptcha === 'function'
-      && tryCall('vc.myVerify.renderCaptcha', () => vc.myVerify.renderCaptcha(withBox))) return true;
-  if (vc && typeof vc.render === 'function' && tryCall('vc.render', () => vc.render(withBox))) { return true; }
-  if (vc && typeof vc.init === 'function' && tryCall('vc.init', () => vc.init(withBox))) { return true; }
-  if (window.renderCaptcha && tryCall('window.renderCaptcha',
-        () => window.renderCaptcha(Object.assign({}, withBox, options)))) { return true; }
-  diag('no usable render entry point');
-  return false;
-}
-
-// Report where the widget actually landed: in our box, somewhere else in the
-// document, or nowhere. This is what tells us which container key it honoured.
-function reportDom(){
-  setTimeout(() => {
-    const box = $('capwrap');
-    const all = document.querySelectorAll('iframe, canvas, div[class*="captcha"], div[id*="captcha"]');
-    diag('capwrap after render: ' + box.childElementCount + ' children');
-    diag('captcha-ish nodes in document: ' + all.length
-         + (all.length ? ' first=' + (all[0].tagName + '.' + (all[0].className || all[0].id || '')).slice(0,60) : ''));
-    if (!box.childElementCount) msg('滑块容器是空的：组件把界面挂到别处了，看诊断', true);
-  }, 800);
-}
-
-async function submitTicket(ticket){
-  msg('滑块已通过，正在发送短信…');
-  const j = await post('/login/verify', {ticket});
-  if (j.ok) { msg(j.message || '验证码已发送'); show('s2'); $('s2b').classList.add('on'); }
-  else if (j.stage === 'captcha' && j.attempt) { msg(j.message || '滑块未通过，请重试', true); confTried=false; startCaptcha(j.attempt.verify_conf); }
-  else msg(j.message || '发送失败', true);
-}
-
-function startCaptcha(conf){
-  show('s2');
-  if (!conf) { msg('上游没有返回滑块参数', true); return; }
-  loadSdk(ok => {
-    if (!ok) { msg('滑块组件加载失败（检查网络/代理）', true); return; }
-    $('capwrap').innerHTML = '';
-    const done = renderVerifyWidget(conf);
-    if (!done) msg('滑块组件初始化失败，诊断见下', true);
-  });
-}
-
-$('b1').onclick = async () => {
-  const mobile = $('mobile').value.trim();
-  if (!/^\d{11}$/.test(mobile)) { msg('请输入 11 位手机号', true); return; }
-  $('b1').disabled = true; msg('正在请求验证码…');
-  const j = await post('/login/start', {mobile});
-  $('b1').disabled = false;
-  if (!j.ok) { msg(j.message || '请求失败', true); return; }
-  if (j.stage === 'captcha') { msg(j.message || '需要滑块验证'); startCaptcha(j.attempt && j.attempt.verify_conf); }
-  else { msg(j.message || '验证码已发送'); show('s2'); $('s2b').classList.add('on'); }
-};
-
-$('b2').onclick = async () => {
-  const code = $('code').value.trim();
-  if (!/^\d{4,8}$/.test(code)) { msg('请输入短信验证码', true); return; }
-  $('b2').disabled = true; msg('正在登录…');
-  const j = await post('/login/code', {code});
-  $('b2').disabled = false;
-  if (j.ok) { show('s3'); $('done-hint').textContent = '现在可以关闭本页，回到终端继续。'; }
-  else msg(j.message || '登录失败', true);
-};
-
-diag('ready');
-</script>
-<input type="hidden" id="captchaCdn" value="__CDN__">
-"""
+# The login page lives in doubao_client/login_page.py so it can be edited
+# without touching this file.
+from .login_page import LOGIN_PAGE  # noqa: E402
 
 
 def get_client() -> DoubaoClient:
@@ -577,7 +338,13 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- phone + SMS login (slider is solved in the user's browser) --------- #
     def _login_post(self, path: str) -> None:
-        from .login_flow import LoginError
+        """Phone + SMS login over the routes the desktop client really uses.
+
+        Verified live (reference/PROTOCOL.md §0):
+            POST /passport/web/send_code/   {mobile, type: 7}
+            POST /passport/web/sms_login/   {mobile, code, type: 7}
+        """
+        from .sms_login import LoginError, SmsLogin
 
         try:
             length = int(self.headers.get("content-length") or 0)
@@ -585,35 +352,49 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             return self._json(400, {"ok": False, "message": "bad json: %s" % e})
 
-        flow = get_login_flow()
+        client = get_client()
+        flow = SmsLogin(client.session)
+
         try:
             if path == "/login/start":
-                result = flow.start(str(body.get("mobile") or ""))
-            elif path == "/login/verify":
-                result = flow.solve(str(body.get("ticket") or ""))
-            elif path == "/login/code":
-                result = flow.submit_code(str(body.get("code") or ""))
-            else:
-                return self._json(404, {"ok": False, "message": "not found: %s" % path})
+                mobile = str(body.get("mobile") or "").strip()
+                out = flow.start(mobile,
+                                 existing_account=not bool(body.get("new_account")))
+                MobileState["mobile"] = mobile
+                return self._json(200, {
+                    "ok": True,
+                    "stage": out.get("stage"),
+                    "message": out.get("message", ""),
+                    "mobile_masked": (mobile[:3] + "****" + mobile[-4:]
+                                      if len(mobile) == 11 else ""),
+                })
+            if path == "/login/code":
+                mobile = str(body.get("mobile") or MobileState.get("mobile") or "").strip()
+                code = str(body.get("code") or "").strip()
+                session = flow.submit(mobile, code)
+                client.session.cookies.update(session.cookies)
+                try:
+                    client.session.save()
+                except Exception:
+                    pass
+                http = getattr(client, "http", None)
+                if http is not None:
+                    http.cookies.update(session.cookies)
+                STATE["client"] = client
+                MobileState["mobile"] = ""
+                return self._json(200, {"ok": True, "stage": "done",
+                                        "logged_in": client.session.has_login(),
+                                        "cookies": len(client.session.cookies)})
+            if path == "/login/verify":
+                return self._json(200, {
+                    "ok": False,
+                    "message": "滑块流程已废弃：现在直接走手机号 + 短信（见 /login）"})
+            return self._json(404, {"ok": False, "message": "not found: %s" % path})
         except LoginError as e:
-            return self._json(200, {"ok": False, "message": str(e)})
-        except Exception as e:  # network etc.
+            return self._json(200, {"ok": False, "message": str(e),
+                                    "hint": e.hint, "code": e.code})
+        except Exception as e:
             return self._json(200, {"ok": False, "message": "upstream error: %s" % e})
-
-        if result.get("stage") == "done":
-            # hand the live session to the API client and persist it
-            client = get_client()
-            client.session.cookies.update(flow.session.cookies)
-            try:
-                client.session.save()
-            except Exception:
-                pass
-            http = getattr(client, "http", None)
-            if http is not None:
-                http.cookies.update(flow.session.cookies)
-            STATE["client"] = client
-            LOGIN_STATE["flow"] = None
-        self._json(200, {"ok": True, **result})
 
     # -- chat ------------------------------------------------------------ #
     def _chat(self, body: dict[str, Any]) -> None:
