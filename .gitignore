@@ -106,3 +106,6 @@ audit.txt
 # captured SDK traffic (may hold live values)
 signer/captured_request.json
 signer/vendor/web-*.js
+
+# probe output
+signer/route_sweep.js.orig
