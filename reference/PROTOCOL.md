@@ -3,7 +3,90 @@
 > 本文取代已损坏的 `docs/`（原目录在文件系统层面损坏，无法读取或删除）。
 > 内容按已验证的事实重写，每条都标注依据。
 
-## 0. 登录：已定位到「混淆层」但尚未打通
+## 0. 登录：混淆层已完全破解，卡在「应用白名单」
+
+### 已 100% 确认的（含 SDK 自证）
+
+**1. 请求体混淆算法** —— 直接用客户端 SDK 跑出来的结果核对过：
+
+```js
+// 模块 lO 的 MF（encryptParams 的真实实现）
+MF({mobile:"13800000000", type:7}, ["mobile","type"])
+→ {"mix_mode":1, "mobile":"34363d3535353535353535", "type":"32", "fixed_mix_mode":1}
+```
+
+```js
+// 混淆函数 i()：UTF-8 字节 → 每字节 XOR 5 → 十六进制
+obfuscate("1")           = "34"        (0x31 ^ 5)
+obfuscate("137")         = "343632"
+```
+
+我的 Python 实现（`doubao_client/passport_mix.py`）输出**逐字节一致**。
+10 个测试 + 往返验证。
+
+**2. 请求头与参数** —— 从 transport factory `uG` 读出：
+
+```js
+axios.create({ withCredentials: true,
+               xsrfCookieName: "passport_csrf_token",
+               xsrfHeaderName: "x-tt-passport-csrf-token",
+               baseURL: host })
+
+// 拦截器 A：每个请求加
+Content-Type: application/x-www-form-urlencoded
+Accept: application/json, text/javascript
+x-tt-passport-csrf-token: <cookie>
+
+// 拦截器 B：query 永远带上
+{ passport_jssdk_version: "5.4.1",     // 注意不是 5.1.3（我先前用错）
+  passport_jssdk_type: "lite",
+  is_from_ttaccountsdk: 1,
+  aid, language, account_app_language }
+```
+
+**3. 三张路由表 = 三个不同服务**（这就是一直撞墙的原因）：
+
+| 表 | 路径 | 服务 |
+| --- | --- | --- |
+| `P0.SEND_MOBILE_CODE` | `/passport/aff/web/mobile/send_code/` | 联盟/商业化 |
+| `oO.SEND_MOBILE_CODE` | `/passport/mobile/send_code/` | 应用内（`sendCodeInApp`） |
+| **`x8.MOBILE_CODE_URL`** | **`/passport/send_activation_code/`** | **web 登录（模块 `J0h`，手机号+短信弹窗）** |
+
+模块 `J0h` 的 login 类原文：
+
+```js
+baseSendMobileCode(e) {
+  let { mobile, type, ...o } = e,
+      s = MF({ mobile, type, ...o }, ["mobile", "type"]);
+  return this.request({ url: n.x8.MOBILE_CODE_URL, method: "POST", data: s });
+}
+```
+
+**4. SDK 可执行性** —— 已能在 jsdom 里加载并实例化：
+`signer/vendor/webmssdk.js`（签名，SDK 强制要求）+
+`bizpak/e00092_94.js`（passport，217 KB）→ 模板块表 → `SVJ.A`（class uQ）。
+`x8.MOBILE_CODE_URL`、`MF` 都能读出来。
+
+### 当前卡点：`16 该应用无权限`
+
+| 路径 | 混淆体 + 完整头参 | 结果 |
+| --- | --- | --- |
+| `/passport/send_activation_code/` | ✅ | `16 该应用无权限` |
+| `/passport/web/send_code/` | ✅ | `1003 手机号错误` |
+| `/passport/aff/web/mobile/send_code/` | ✅ | `4 参数错误` |
+
+三条路径分别返回三个不同错误，说明**参数层已经全对**，卡在**应用身份**：
+`x8` 那组接口要的是 web 应用的 aid，而我们用的是客户端 `497858`。
+
+### 下一步（明确的两条）
+
+1. **试 web 端的 aid**：`x8` 表属于网页登录，它的 aid 可能不是 497858。
+   在 `duiba.com` 登录页的 JS 里能找到（或从 `passport_jssdk` 的 `aid` 参数看）。
+2. **让 SDK 自己发**：`signer/passport_real.js` 已能实例化 `SVJ.A`，但子服务
+   （`password` / `login`）是在插件数组里 `new n({init, request}).init()` 挂上去的，
+   需要补齐插件列表才能调到 `sendCode`。
+
+
 
 **进展顺序**（每一层都是实测推出来的）：
 
