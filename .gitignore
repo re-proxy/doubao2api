@@ -86,3 +86,8 @@ pm.txt
 
 # commit message scratch
 .commitmsg
+
+# runtime logs
+logs/
+signer/*.log
+signer/_login_svc_tmp.js

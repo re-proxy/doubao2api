@@ -1,5 +1,47 @@
-tests: cover the passport signature
+登录现状：已登录可用，短信接口卡在应用白名单
 
-The signature is the last derived piece of the login chain: HMAC-SHA256 over
-`aid=<aid>&path=<path>&ts=<ts>`, keyed by a 32-byte stretch of the appKey. Pin its
-shape so a refactor cannot silently break it.
+按你的要求改成「挂日志 + 受控执行」，不再靠推断。插桩跑完后的实际结论：
+
+1) 你的会话是好的，服务已经能用
+
+    doctor --live
+      [OK] session   sessionid=yes, 42 cookies
+      [OK] signing   X-Bogus …
+      [OK] live      replied 105 chars (conversation 38458742289602562)
+
+   Cookie 里 sessionid / passport_csrf_token / ttwid 齐全，真实请求拿到了回复。
+
+2) 短信接口的完整链路已逐段记录（tools/probe_trace.py）
+
+   cookie 42 个（含 sessionid、csrf、ttwid）
+   csrf  GET /passport/safe/csrf_token -> 200，token 32 字符
+   签名  HMAC-SHA256 生成 x-tt-passport-aid-sign（64 字符）+ ts
+   请求  POST /passport/send_activation_code/，aid=497858
+   响应  200 { error_code: 16, description: 该应用无权限 }
+
+   每一步都有记录，失败点明确落在最后一步。
+
+3) 用 SDK 自己跑出了路由表的真值（signer/passport_login_svc.js）
+
+   x8.MOBILE_CODE_URL    = /send_activation_code/     <- 没有 /passport 前缀
+   P0.SEND_MOBILE_CODE   = /passport/aff/web/mobile/send_code/
+   oO.SEND_MOBILE_CODE   = /passport/mobile/send_code/
+
+   带上前缀的三种写法都试过：/passport/… 与 /passport/sso/… 都是 16，
+   裸 /send_activation_code/ 返回 SPA 页面（说明它按相对 baseURL 解析）。
+
+4) 结论
+
+   aid=497858 是桌面客户端硬编码在 e07637_8378.js 的。web 登录接口(l x8 组)
+   要的是网页应用的 aid，包体里没有这个值——它由网页运行时注入。
+   我试了包里能找到的 6 个 aid，全部 16。
+
+5) 这轮新增的可观测性
+
+   doubao_client/diagnostics.py：Trace/Step/guard，逐段记录 + 落盘 jsonl，
+   异常不吞、第一个失败点高亮；tokens 一律截断输出。6 个测试。
+
+   工具：signer/passport_trace.js（模块级插桩，含 XHR/fetch/axios 全捕获）、
+   signer/passport_login_svc.js（直接调用 J0h 登录服务）、tools/probe_trace.py。
+
+   121 个测试通过。
