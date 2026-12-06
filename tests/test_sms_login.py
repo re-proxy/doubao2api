@@ -60,14 +60,11 @@ def make(responses):
 
 class RouteTest(unittest.TestCase):
     def test_routes_come_from_the_bundle_table(self):
-        # resolved from e00092_94.js: sendCode uses the P0 table with
-        # base "/passport/aff/web", not the /passport/web/* guesses.
-        self.assertEqual(sms_login.ROUTES["send_code"],
-                         "/passport/aff/web/mobile/send_code/")
-        self.assertEqual(sms_login.ROUTES["sms_login"],
-                         "/passport/aff/web/mobile/sms_login/")
-        self.assertEqual(sms_login.ROUTES["check_code"],
-                         "/passport/aff/web/mobile/check_code/")
+        # dumped from the passport module's own table (entry e00092_94, module sR):
+        #   n = "/passport/web";  SEND_MOBILE_CODE = `${n}/send_code/`
+        self.assertEqual(sms_login.ROUTES["send_code"], "/passport/web/send_code/")
+        self.assertEqual(sms_login.ROUTES["sms_login"], "/passport/web/sms_login/")
+        self.assertEqual(sms_login.ROUTES["check_code"], "/passport/web/mobile/check_code/")
 
     def test_type_values(self):
         self.assertEqual(sms_login.TYPE_LOGIN_SEND, 7)
@@ -92,12 +89,20 @@ class StartTest(unittest.TestCase):
         self.assertIn("slide", out["decision"])
         self.assertEqual(out["verify_ticket"], "VTIDEF")
 
-    def test_app_forbidden_explains_cookie_import(self):
+    def test_invalid_mobile_is_reported_from_upstream(self):
+        """1003 means route+params were accepted and the number itself was judged bad."""
+        flow = make([{"data": {"error_code": 1003, "description": "手机号错误，请重新填写"}}])
+        with self.assertRaises(sms_login.LoginError) as ctx:
+            flow.start("13800138000")
+        self.assertEqual(ctx.exception.code, 1003)
+        self.assertIn("real number", ctx.exception.hint.lower())
+
+    def test_wrong_route_still_explains_itself(self):
         flow = make([{"data": {"error_code": 16, "description": "该应用无权限"}}])
         with self.assertRaises(sms_login.LoginError) as ctx:
             flow.start("13800138000")
         self.assertEqual(ctx.exception.code, 16)
-        self.assertIn("cookie", ctx.exception.hint.lower())
+        self.assertIn("/passport/web/send_code/", ctx.exception.hint)
 
     def test_bad_mobile_rejected_locally(self):
         flow = make([])

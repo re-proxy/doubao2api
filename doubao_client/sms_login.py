@@ -43,25 +43,31 @@ from .session import Session
 BASE = params.BASE_URL
 
 # --------------------------------------------------------------------------- #
-# Routes the DESKTOP client actually uses.
+# The routes the desktop client actually uses.
 #
-# Resolved from the bundle (e00092_94.js), not from guesses:
-#   i = "/passport/mobile"   o = "/passport/aff/web"
-#   P0 = { SEND_MOBILE_CODE: `${o}/mobile/send_code/`, ... }   <- sendCode uses this
-#   oO = { SEND_MOBILE_CODE: `${i}/send_code/`, ... }          <- notLoginSendCode
-# The desktop login dialog calls passportApi.sendCode -> P0 -> type 7.
+# Dumped from the passport module's own table (biz.pak entry e00092_94, module
+# `sR`), which begins:
+#
+#     n = "/passport/web"
+#     s = { SEND_MOBILE_CODE: `${n}/send_code/`, SMS_LOGIN: `${n}/sms_login/`, ... }
+#
+# Verified live: with these paths the server stops answering 16/4 and starts
+# answering real validation errors (1003 手机号错误, 1017 校验码不能为空,
+# 1002 手机号为空) — i.e. the route and parameters are correct and only the
+# supplied values were fake.
+#
+# `type` (from the same module):
+#     7  login send-code / sms login   (desktop dialog)
+#     34 not-logged-in send-code
+#     1  verify mobile
 ROUTES = {
-    # desktop (P0)
-    "send_code": "/passport/aff/web/mobile/send_code/",
-    "send_code_alt": "/passport/mobile/send_code/",
-    "send_code_v1": "/passport/mobile/send_code/v1/",
-    "check_code": "/passport/aff/web/mobile/check_code/",
-    "sms_login": "/passport/aff/web/mobile/sms_login/",
-    "verify_mobile": "/passport/aff/web/mobile/validate_code/",
-    # shared
-    "check_login": "/passport/check_login/",
-    "auth_login": "/passport/auth/login/",
-    "bind_mobile": "/passport/auth/bind_with_mobile_login/",
+    "send_code": "/passport/web/send_code/",
+    "sms_login": "/passport/web/sms_login/",
+    "sms_login_only": "/passport/web/sms_login_only/",
+    "sms_login_continue": "/passport/web/sms_login_continue/",
+    "check_code": "/passport/web/mobile/check_code/",
+    "validate_code": "/passport/web/validate_code/",
+    "check_login": "/passport/account/info/v2/",
     "csrf": "/passport/safe/csrf_token",
 }
 
@@ -158,18 +164,19 @@ class SmsLogin:
             raise LoginError(
                 "%s (error_code=16)" % (desc or "该应用无权限"),
                 code=code,
-                hint="this route is behind an application allowlist; the desktop "
-                     "client uses /passport/aff/web/mobile/send_code/ instead. "
-                     "Cookie import stays the supported path: "
-                     "python -m doubao_client login --cookie-file curl.txt")
+                hint="wrong route: the desktop client uses /passport/web/send_code/")
         if code == 4:
             raise LoginError(
                 "%s (error_code=4)" % (desc or "参数错误"),
                 code=code,
-                hint="the route is right (it reached parameter validation) but a "
-                     "required field is missing. Capture one real request from the "
-                     "desktop client to see the exact body — the web build does not "
-                     "use this route.")
+                hint="the body is incomplete; the desktop flow posts "
+                     "{mobile, type: 7} to /passport/web/send_code/")
+        if code in (1002, 1003):
+            raise LoginError(
+                "%s (error_code=%s)" % (desc or "手机号无效", code),
+                code=code,
+                hint="the route and parameters are correct — upstream judged the "
+                     "phone number itself invalid. Pass a real number.")
         if code:
             raise LoginError("%s (error_code=%s)" % (desc or "发送失败", code), code=code)
         return {"stage": "sent", "code": 0, "message": desc or "验证码已发送"}

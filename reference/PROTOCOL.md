@@ -3,62 +3,63 @@
 > 本文取代已损坏的 `docs/`（原目录在文件系统层面损坏，无法读取或删除）。
 > 内容按已验证的事实重写，每条都标注依据。
 
-## 0. 桌面端登录到底打哪个接口
+## 0. 登录：真实路径已从 SDK 里跑出来了
 
-链路（从 `bizpak` 条目 `e00092_94.js` 读出）：
+**结论：`POST /passport/web/send_code/`，body `{mobile, type: 7}`。**
 
-```
-桌面登录弹窗 → getFlowAccount().passportApi.sendCode(mobile)
-            → P0.SEND_MOBILE_CODE            (type = 7)
-            → `${o}/mobile/send_code/`  where o = "/passport/aff/web"
-            最终：POST /passport/aff/web/mobile/send_code/
-```
+### 怎么确定的（不是猜的）
 
-同一个模块里有两张表，由两个 base 变量拼出来：
+`biz.pak` 条目 `e00092_94.js`（217 KB）是完整的 passport SDK。它在 jsdom 里
+**能直接执行**（`node signer/passport_load.js` → `eval: ok`，并安装
+`rspackChunkapp_flow_desktop_framework` 模块表）。通过模块表取出路由模块 `sR`，
+源码第一行就是：
 
 ```js
-i = "/passport/mobile"      // oO 表：sendCodeInApp / notLoginSendCode
-o = "/passport/aff/web"     // P0 表：sendCode / smsLogin ← 桌面端走这个
-
-P0 = { SEND_MOBILE_CODE:`${o}/mobile/send_code/`,
-       SMS_LOGIN:`${o}/mobile/sms_login/`,
-       CHECK_MOBILE_CODE:`${o}/mobile/check_code/`,
-       PWD_LOGIN:`${o}/user/login/`, ... }
-
-oO = { SEND_MOBILE_CODE:`${i}/send_code/`,
-       CHECK_MOBILE_CODE:`${i}/check_code/`,
-       BIND_WITH_MOBILE_LOGIN:"/passport/auth/bind_with_mobile_login/",
-       AUTH_LOGIN:"/passport/auth/login/" }
+let n="/passport/web", i="/passport/mobile", o="/passport/aff/web",
+    s = { SEND_MOBILE_CODE:`${n}/send_code/`,        // ← 主表，桌面端用这个
+          SMS_LOGIN:`${n}/sms_login/`,
+          CHECK_MOBILE_CODE:`${n}/mobile/check_code/`,
+          VERIFY_MOBILE_CODE:`${n}/validate_code/`,
+          SMS_LOGIN_ONLY:`${n}/sms_login_only/`,
+          SMS_LOGIN_CONTINUE:`${n}/sms_login_continue/`,
+          CHECK_LOGIN:"/passport/account/info/v2/", ... }
 ```
 
-`type` 取值（三种流程，选错就走错分支）：
+同一个模块里还有两张表（`s` 之外的 `a`/`u`），base 分别是
+`/passport/aff/web` 和 `/passport/mobile` —— 我一开始读错了表，所以走了弯路。
 
-| type | 用途 | 客户端方法 |
+### 实测证据链（错误码逐级变化）
+
+| 试的路径 | 返回 | 含义 |
 | --- | --- | --- |
-| **7** | 登录发码 / 短信登录 | `sendCode` / `smsLogin`（**桌面端**） |
-| 34 | 未登录发码 / 校验 | `notLoginSendCode` / `notLoginValidateMobile` |
-| 1 | 手机号校验 | `sendMobileCode` / `verifyMobile` |
+| `/passport/mobile/send_code/v1/` | `16 该应用无权限` | 路由不对，被应用白名单挡下 |
+| `/passport/send_activation_code/` | `16 该应用无权限` | 同上（x8 表，桌面端不走） |
+| `/passport/aff/web/mobile/send_code/` | `4 参数错误` | 路由通过，缺字段（其实读错表） |
+| **`/passport/web/send_code/`** | **`1003 手机号错误`** | **路由与参数全对**，只是号码是假的 |
+| `/passport/web/validate_code/` | `1017 校验码不能为空` | 同上 |
+| `/passport/web/sms_login/` | `1002 手机号为空` | 同上 |
 
-`encryptParams` 在已发布构建里是**恒等函数**（`this.encryptParams = (e, t) => e`），
-所以没有加密层要复刻。
+判据：**业务级错误码（1002/1003/1017）出现，说明已经进到业务校验**，
+路由、应用身份、参数都正确。
 
-### 实测：两种错误码是两个层级
+### `type` 取值
 
-| 请求 | 返回 |
+| type | 用途 |
 | --- | --- |
-| `POST /passport/aff/web/mobile/send_code/`（type 7，8 种 body 形状） | **4 参数错误** |
-| `POST /passport/mobile/send_code[/v1]/`（type 7） | 16 该应用无权限 |
-| `POST /passport/send_activation_code/`（x8 表，桌面端不走） | 16 该应用无权限 |
+| **7** | 登录发码 / 短信登录（桌面端弹窗） |
+| 34 | 未登录发码（注册） |
+| 1 | 手机号校验 |
 
-* `4 参数错误` → **路由和应用身份都通过了**，只差某个 body 字段；
-* `16 该应用无权限` → 被应用白名单挡在参数校验之前。
+### 实现
 
-试过 8 种 body：平铺、`params`、`data`、`phone`、`mobile_number`，
-以及加 `is6Digits` / `service` / `next` —— 全是 `4`。
-说明缺的是**某个必需字段**，不是形状问题。
+`doubao_client/sms_login.py`（route + type 常量 + 错误码到 hint 的映射）：
 
-**下一步**：在桌面客户端点一次「手机号登录 → 获取验证码」，
-抓 `/passport/aff/web/mobile/send_code/` 的 body。网页版抓不到（它走另一套）。
+```powershell
+python -m doubao_client login --sms 138xxxxxxxx          # 发码
+python -m doubao_client login --sms 138xxxxxxxx --code 123456   # 完整登录
+```
+
+前提：**必须用真实手机号**。假号码会如实返回 `1003 手机号错误`。
 
 ---
 
