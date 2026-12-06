@@ -6,13 +6,50 @@
 
 ## 1. 客户端 IM SDK 有两条通道
 
-| 通道 | 形态 | 用途 |
-| --- | --- | --- |
-| 通用 IM 包 | `POST /im/*`，body `{cmd, uplink_body:{<key>:payload}, sequence_id, channel:2, version:"1"}` | 会话、消息、已读、群成员等（`PUT_MESSAGE`、`PULL_CHAT_MESSAGES`…） |
-| AI 对话流 | `POST /chat/completion`（同步）、`POST /chat/async/chunk_stream`（异步续流） | 模型输出，必须流式，所以单独开 SSE 通道 |
+| 通道 | 形态 | 用途 | 实测 |
+| --- | --- | --- | --- |
+| 通用 IM 包 | `POST /im/*`，body `{cmd:<数字>, uplink_body:{<key>:payload}, sequence_id, channel:2, version:"1"}` | 会话、消息链、项目、已读等 | ✅ **可用**（见下） |
+| AI 对话流 | `POST /chat/completion`（同步）、`POST /chat/async/chunk_stream`（异步续流） | 模型输出，必须流式 | ⚠️ 被限流 |
 
-`/im/*` 的响应是 `{status_code, status_desc, downlink_body:{<key>:...}, ext}`，
-`request-factory.ts` 里就是这一套；出问题会得到 `712010101 无权访问` 这类码。
+**两条通道的限流是独立的**：IM 通道现在正常返回，`/chat/completion` 一直
+`710022004`。这解释了"网页能聊、脚本不行"——不是账号被封，是**这条调用路径**
+（以及它的频率）被单独拦。
+
+### 复现成功的两个必要条件（都是踩出来的）
+
+```
+Content-Type: application/json; encoding=utf-8      ← 少了 encoding= 就 712012002 不支持编码类型
+{"cmd": 1110, ...}                                  ← cmd 必须是数字，传 0 同样 712012002
+```
+
+`cmd` 是服务端分发/解码的依据；`encoding=` 决定 body 编解码器。两个错了报同一个码。
+
+### 实测通过的调用
+
+```jsonc
+// POST /im/conversation/info   cmd=1110
+{"cmd":1110,"uplink_body":{"get_conv_info_uplink_body":{"conversation_id":"38458596310568194"}},
+ "sequence_id":"<uuid>","channel":2,"version":"1"}
+// -> status_code 0，返回 conversation_info（含 name / last_section_id / latest_index / messages）
+
+// POST /im/chain/single   cmd=3100
+{"cmd":3100,"uplink_body":{"pull_singe_chain_uplink_body":{"conversation_id":"…","limit":20}}, …}
+// -> status_code 0，pull_singe_chain_downlink_body.messages
+
+// POST /im/project/list   cmd=4605  （你导出的 cURL 用的就是它）
+```
+
+路径清单可用 `tools/probe_im_paths.py` 从 bundle 里直接抽出来（49 条），
+不用猜。注意 `cmd` 有些在 bundle 里是常量引用（如 `n.FE.PULL_...`），
+需要去 `improto.proto` 的 `enum Command` 里查具体数值。
+
+### IM 通道里没有"发给 AI"的命令
+
+`/im/message/*` 只有读、反馈、中断、重新生成、限流查询，**没有 send-to-model**。
+这证实了架构：**AI 生成只能走 `/chat/completion`**，IM 通道负责会话与消息链。
+所以想绕开限流去"从 IM 发对话"是行不通的；但用 IM 读历史、查状态完全可行。
+
+## 2. 关键：流代际（proto_version）是运行时协商的
 
 **协议定义在客户端自带的 protobuf 里**：`app/pb_server.desc`、`app/pb.desc`。
 用 `tools/recon/pb_dump.py` 可导出成 `.proto`：
