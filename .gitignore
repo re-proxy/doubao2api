@@ -102,3 +102,7 @@ tests/_tmp_diag/
 
 # audit output
 audit.txt
+
+# captured SDK traffic (may hold live values)
+signer/captured_request.json
+signer/vendor/web-*.js

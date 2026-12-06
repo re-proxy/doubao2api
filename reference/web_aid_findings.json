@@ -1,0 +1,21 @@
+{
+ "https://www.doubao.com/chat/": {
+  "status": 200,
+  "aids": {
+   "497858": 1
+  },
+  "scripts": 0
+ },
+ "https://www.doubao.com/login": {
+  "status": 200,
+  "aids": {
+   "497858": 2
+  },
+  "scripts": 4
+ },
+ "https://www.doubao.com/passport/login": {
+  "status": 200,
+  "aids": {},
+  "scripts": 0
+ }
+}
