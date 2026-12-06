@@ -83,3 +83,6 @@ build/proto/
 pb*.txt
 pv*.txt
 pm.txt
+
+# commit message scratch
+.commitmsg
