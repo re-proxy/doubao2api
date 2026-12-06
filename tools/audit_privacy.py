@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # deliberately in the repo so the tests are readable.
 PLACEHOLDER_PHONES = {
     "13800000000",   # standard fake mobile
+    "13700000000",   # used as the default in the SDK capture scripts
     "13800138000",   # classic example number
     "13812345678",   # placeholder used in UI hints
     "8613800138000",
