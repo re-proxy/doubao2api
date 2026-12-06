@@ -80,6 +80,29 @@ BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36")
 
 
+def mobile_variants(raw: str) -> list[str]:
+    """Ways the client may encode a phone number, most likely first.
+
+    The passport UI has a country-code selector and its error context does
+    ``country_code: e.split(" ")?.[0]`` — i.e. the value it posts is
+    ``"<country> <number>"``, not a bare 11-digit string. So try both, and let the
+    server's verdict decide (1003 手机号错误 means "this string is not a phone").
+    """
+    digits = "".join(ch for ch in (raw or "") if ch.isdigit())
+    if not digits:
+        return []
+    out: list[str] = []
+    if len(digits) == 11:                      # mainland mobile
+        out += ["+86 " + digits, digits, "+86" + digits]
+    elif digits.startswith("86") and len(digits) == 13:
+        out += ["+86 " + digits[2:], digits[2:], "+" + digits]
+    else:
+        out += [digits, "+" + digits]
+    # dedupe, keep order
+    seen: set[str] = set()
+    return [v for v in out if not (v in seen or seen.add(v))]
+
+
 class LoginError(RuntimeError):
     def __init__(self, message: str, *, code: int = 0, hint: str = "") -> None:
         super().__init__(message)
@@ -93,6 +116,9 @@ class SmsLogin:
 
     session: Session = field(default_factory=Session)
     http: requests.Session = field(default_factory=requests.Session)
+    # the exact string the server accepted in start(); submit() reuses it so the
+    # two calls cannot disagree about the number's encoding
+    mobile: str = field(default="")
 
     def __post_init__(self) -> None:
         self.http.headers.update({
@@ -147,52 +173,83 @@ class SmsLogin:
 
     # -- flow -------------------------------------------------------------- #
     def start(self, mobile: str, *, existing_account: bool = True) -> dict[str, Any]:
-        """Ask for an SMS. `existing_account` selects type 7 vs type 34."""
-        mobile = (mobile or "").strip()
-        if not (mobile.isdigit() and len(mobile) == 11):
+        """Ask for an SMS. `existing_account` selects type 7 vs type 34.
+
+        Tries the plausible encodings of the number (see `mobile_variants`) and
+        accepts the first one the server does not call invalid. A wrong encoding
+        answers 1003 手机号错误, which is a *format* verdict, not a rejection of
+        the route — so it is safe to retry with another encoding.
+        """
+        variants = mobile_variants(mobile)
+        if not variants:
             raise LoginError("手机号要 11 位数字")
-        body = {"mobile": mobile,
-                "type": TYPE_LOGIN_SEND if existing_account else TYPE_ANON_SEND}
-        payload = self._post(ROUTES["send_code"], body)
-        code, desc = self._verdict(payload)
-        if code == 1105:
-            return {"stage": "captcha", "code": code, "message": desc,
-                    "decision": (payload.get("data") or {}).get(
-                        "verify_center_decision_conf", ""),
-                    "verify_ticket": (payload.get("data") or {}).get("verify_ticket", "")}
-        if code == 16:
-            raise LoginError(
-                "%s (error_code=16)" % (desc or "该应用无权限"),
-                code=code,
-                hint="wrong route: the desktop client uses /passport/web/send_code/")
-        if code == 4:
-            raise LoginError(
-                "%s (error_code=4)" % (desc or "参数错误"),
-                code=code,
-                hint="the body is incomplete; the desktop flow posts "
-                     "{mobile, type: 7} to /passport/web/send_code/")
-        if code in (1002, 1003):
-            raise LoginError(
-                "%s (error_code=%s)" % (desc or "手机号无效", code),
-                code=code,
-                hint="the route and parameters are correct — upstream judged the "
-                     "phone number itself invalid. Pass a real number.")
-        if code:
+        if len("".join(ch for ch in mobile if ch.isdigit())) != 11 \
+                and "".join(ch for ch in mobile if ch.isdigit())[:2] != "86":
+            raise LoginError("手机号要 11 位数字")
+
+        last: dict[str, Any] = {}
+        for candidate in variants:
+            body = {"mobile": candidate,
+                    "type": TYPE_LOGIN_SEND if existing_account else TYPE_ANON_SEND}
+            payload = self._post(ROUTES["send_code"], body)
+            code, desc = self._verdict(payload)
+            last = {"code": code, "message": desc, "mobile": candidate}
+
+            if code in (1002, 1003):
+                continue                      # wrong encoding; try the next shape
+            if code == 1105:
+                data = payload.get("data") or {}
+                self.mobile = candidate
+                return {"stage": "captcha", "code": code, "message": desc,
+                        "decision": data.get("verify_center_decision_conf", ""),
+                        "verify_ticket": data.get("verify_ticket", "")}
+            if code == 0:
+                self.mobile = candidate
+                return {"stage": "sent", "code": 0, "message": desc or "验证码已发送",
+                        "mobile": candidate}
+            if code == 16:
+                raise LoginError(
+                    "%s (error_code=16)" % (desc or "该应用无权限"), code=code,
+                    hint="wrong route: the desktop client uses /passport/web/send_code/")
             raise LoginError("%s (error_code=%s)" % (desc or "发送失败", code), code=code)
-        return {"stage": "sent", "code": 0, "message": desc or "验证码已发送"}
+
+        # every encoding was judged invalid
+        raise LoginError(
+            "%s (error_code=%s)" % (last.get("message") or "手机号无效", last.get("code")),
+            code=int(last.get("code") or 0),
+            hint="upstream rejected every encoding of this number (%s). Check the "
+                 "digits are right and that the account can log in on doubao.com."
+                 % ", ".join(v[:3] + "…" for v in variants))
 
     def submit(self, mobile: str, code: str) -> Session:
-        """Exchange the SMS code for a session."""
-        payload = self._post(ROUTES["sms_login"],
-                             {"mobile": mobile.strip(), "code": code.strip(),
-                              "type": TYPE_LOGIN_SEND})
-        err, desc = self._verdict(payload)
-        if err:
-            raise LoginError("%s (error_code=%s)" % (desc or "登录失败", err), code=err)
-        self.session.cookies.update(
-            {c.name: c.value for c in self.http.cookies
-             if (c.domain or "").lstrip(".").endswith("doubao.com")})
-        if not self.session.has_login():
-            raise LoginError("登录接口返回成功，但没有拿到 sessionid",
-                             hint="the response may require a second verification step")
-        return self.session
+        """Exchange the SMS code for a session.
+
+        Uses the encoding that `start()` got accepted, so the pair of calls agrees.
+        """
+        candidates = [self.mobile] if self.mobile else mobile_variants(mobile)
+        last_err = 0
+        last_desc = ""
+        for candidate in candidates:
+            payload = self._post(ROUTES["sms_login"],
+                                 {"mobile": candidate, "code": code.strip(),
+                                  "type": TYPE_LOGIN_SEND})
+            err, desc = self._verdict(payload)
+            if err in (1002, 1003):
+                last_err, last_desc = err, desc
+                continue                     # try the next encoding
+            if err:
+                raise LoginError("%s (error_code=%s)" % (desc or "登录失败", err),
+                                 code=err)
+            self.session.cookies.update(
+                {c.name: c.value for c in self.http.cookies
+                 if (c.domain or "").lstrip(".").endswith("doubao.com")})
+            if not self.session.has_login():
+                raise LoginError(
+                    "登录接口返回成功，但没有拿到 sessionid",
+                    hint="the response may require a second verification step "
+                         "(sms_login_continue / MFA)")
+            return self.session
+        raise LoginError("%s (error_code=%s)" % (last_desc or "登录失败", last_err),
+                         code=last_err,
+                         hint="the server did not accept the number in any format; "
+                              "confirm the code was requested for this same number")

@@ -90,12 +90,39 @@ class StartTest(unittest.TestCase):
         self.assertEqual(out["verify_ticket"], "VTIDEF")
 
     def test_invalid_mobile_is_reported_from_upstream(self):
-        """1003 means route+params were accepted and the number itself was judged bad."""
-        flow = make([{"data": {"error_code": 1003, "description": "手机号错误，请重新填写"}}])
+        """1003 on every encoding: route+params accepted, number itself rejected."""
+        flow = make([{"data": {"error_code": 1003, "description": "手机号错误，请重新填写"}}
+                     for _ in range(5)])
         with self.assertRaises(sms_login.LoginError) as ctx:
             flow.start("13800138000")
         self.assertEqual(ctx.exception.code, 1003)
-        self.assertIn("real number", ctx.exception.hint.lower())
+        self.assertIn("encoding", ctx.exception.hint.lower())
+
+    def test_first_encoding_wins_when_accepted(self):
+        """The client posts '+86 <number>'; if that works we stop immediately."""
+        flow = make([{"data": {"error_code": 0, "description": "验证码已发送"}}])
+        out = flow.start("13800138000")
+        self.assertEqual(out["stage"], "sent")
+        self.assertEqual(out["mobile"], "+86 13800138000")
+        self.assertEqual(flow.mobile, "+86 13800138000")
+
+    def test_falls_back_to_bare_number(self):
+        """A 1003 on '+86 x' retries with the bare digits, and remembers which won."""
+        flow = make([
+            {"data": {"error_code": 1003, "description": "手机号错误"}},
+            {"data": {"error_code": 0, "description": "验证码已发送"}},
+        ])
+        out = flow.start("13800138000")
+        self.assertEqual(out["stage"], "sent")
+        self.assertEqual(out["mobile"], "13800138000")
+        self.assertEqual(len(flow.http.calls), 2)
+
+    def test_mobile_variants_order(self):
+        v = sms_login.mobile_variants("13800138000")
+        self.assertEqual(v[0], "+86 13800138000")
+        self.assertIn("13800138000", v)
+        # a "+86" prefixed input normalises to the same set
+        self.assertEqual(sms_login.mobile_variants("8613800138000"), v)
 
     def test_wrong_route_still_explains_itself(self):
         flow = make([{"data": {"error_code": 16, "description": "该应用无权限"}}])
