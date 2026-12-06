@@ -60,10 +60,14 @@ def make(responses):
 
 class RouteTest(unittest.TestCase):
     def test_routes_come_from_the_bundle_table(self):
-        # these are the client's real paths, not the /passport/web/* guesses
-        self.assertEqual(sms_login.ROUTES["send_code"], "/passport/send_activation_code/")
-        self.assertEqual(sms_login.ROUTES["sms_login"], "/passport/quick_login/")
-        self.assertEqual(sms_login.ROUTES["check_code"], "/passport/check_activation_code/")
+        # resolved from e00092_94.js: sendCode uses the P0 table with
+        # base "/passport/aff/web", not the /passport/web/* guesses.
+        self.assertEqual(sms_login.ROUTES["send_code"],
+                         "/passport/aff/web/mobile/send_code/")
+        self.assertEqual(sms_login.ROUTES["sms_login"],
+                         "/passport/aff/web/mobile/sms_login/")
+        self.assertEqual(sms_login.ROUTES["check_code"],
+                         "/passport/aff/web/mobile/check_code/")
 
     def test_type_values(self):
         self.assertEqual(sms_login.TYPE_LOGIN_SEND, 7)
