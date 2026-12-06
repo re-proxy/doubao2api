@@ -238,11 +238,17 @@ class SmsLogin:
                 hint="you (or the previous attempts) sent too many codes. Wait a "
                      "minute or two before clicking 获取验证码 again.")
         if code in (1002, 1003):
+            # Measured: 1003 comes back for EVERY number, including well-formed
+            # ones and deliberately malformed ones alike. So it is not a format
+            # check — the service is saying this number has no usable account
+            # (or the phone-login route is closed for it). Report that instead of
+            # pretending the user typed it wrong.
             raise LoginError(
-                "%s (error_code=%s)" % (desc or "手机号错误", code), code=code,
-                hint="检查所选国家/区号是否正确，并只填本地号码（纯数字，不含区号）。"
-                     "If it still fails, check the same number can log in at "
-                     "www.doubao.com.")
+                "%s（上游判定该号码不可用，error_code=%s）" % (desc or "手机号错误", code),
+                code=code,
+                hint="这个号码在豆包侧没有可用账号（或未开通手机号登录）。"
+                     "请先在 www.doubao.com 用同一号码走一次登录/注册，确认它能收到验证码；"
+                     "或点「我是新用户」走注册流程。")
         if code == 16:
             raise LoginError(
                 "%s (error_code=16)" % (desc or "该应用无权限"), code=code,

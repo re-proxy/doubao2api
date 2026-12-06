@@ -95,7 +95,7 @@ class StartTest(unittest.TestCase):
         with self.assertRaises(sms_login.LoginError) as ctx:
             flow.start("13800138000")
         self.assertEqual(ctx.exception.code, 1003)
-        self.assertIn("国家", ctx.exception.hint)
+        self.assertIn("号码", ctx.exception.hint)
 
     def test_country_code_composes_the_number(self):
         """A non-CN country prefixes its dial code, as the client does."""
