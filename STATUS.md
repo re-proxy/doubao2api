@@ -1,7 +1,7 @@
 # 状态记录
 
 > 快照时间：**2026-12-05 22:25 (+08)** ｜ 目标部署形态：**远程 Docker / 无头 Linux**
-> 本文件用于跨会话接力：先读这里，再读 `README.md` 与 `docs/CLIENT_PROTOCOL.md`。
+> 本文件用于跨会话接力：先读这里，再读 `README.md` 与 `reference/PROTOCOL.md`。
 
 ## 重大更正：主端点是 `/chat/completion`
 
@@ -57,7 +57,7 @@ python tools\verify_im.py --think         # 思维链还有没有希望
 
 ## 已完成的支线（离线，不碰上游）
 
-* `docs/AUTOMATION_SURFACE.md` —— 客户端自带 Python 源码里的**50 个浏览器操作**、
+* `reference/PROTOCOL.md`（自动化面见 git 历史） —— 客户端自带 Python 源码里的**50 个浏览器操作**、
   Windows/macOS 桌面操作、GAC 二进制命令协议。这是"客户端比网页强"的实证，
   但复刻需要客户端宿主进程，与无头定位冲突，故只记录不实现。
 * `doubao_client/transcripts.py` —— 会话历史**落盘持久化**（容器重启不丢），
@@ -139,7 +139,7 @@ SDK 公开接口：`initVerifyCenter / renderCaptcha / getCaptchaWebId / SMS`。
 | X-Bogus 单次 4ms；12 并发各自不同、全部成功 | signer 子代理实测 |
 | **签名 + `ttwid`（`GET /chat/` 下发）→ 匿名可对话**，出真实中文回答 | 非流式 9.5s；流式 24 chunk / 5.7s（`tools/e2e_check.py`） |
 | 无签名 → `710022002`；有签名无 `ttwid` → `710012000 Invalid User ID` | `tools/verify_live.py` |
-| 二维码登录：`create()` 返回 512×512 真 PNG，`poll()` 返回 `pending`，60s 过期 | `docs/LOGIN.md` |
+| 二维码登录：`create()` 返回 512×512 真 PNG，`poll()` 返回 `pending`，60s 过期 | `reference/PROTOCOL.md` |
 | OpenAI 层：`/v1/chat/completions`（流式/非流式）、`/v1/models`、`/health` 全部工作 | 18 个离线用例 + 真上游 e2e |
 
 关键反直觉发现：**`sessionid` 不是"能不能用"的门槛，`ttwid` 才是匿名身份**；`sessionid` 只决定"用谁的账号"。
@@ -171,7 +171,7 @@ SDK 公开接口：`initVerifyCenter / renderCaptcha / getCaptchaWebId / SMS`。
 
 → 二者参数都按客户端发对了，差别在**身份**：匿名（只有 `ttwid`）只能快速档、无会话记忆。
 **要解锁必须给 `sessionid`**（`python -m doubao_client login` 扫码，或 `--cookies` 导入）。
-明细见 `docs/RESUME.md`，一条命令可复跑：`python tools\resume_check.py --write`。
+明细见 `reference/STATE.md`，一条命令可复跑：`python tools\resume_check.py --write`。
 
 ## 当前卡点：登录（2026-12-04 13:20）
 
@@ -198,7 +198,7 @@ python tools\resume_check.py --write
    期望：思考档出现 `2001/10040`；多轮拿到真实 `conversation_id` 并能回忆上文。
 
 2. **图片 / 文件上传**（纯代码，不依赖登录即可写）
-   流程见 `docs/CLIENT_PROTOCOL.md` §3：
+   流程见 `reference/PROTOCOL.md` §3：
    `/alice/resource/prepare_upload` → `/top/v1?Action=ApplyImageUpload`（AWS SigV4）
    → TOS `POST /upload/v1/{store_uri}`（`Content-CRC32`）→ `CommitImageUpload`。
    `protocol.py` 里 `image_block()` / `file_block()` / `attachment_block()` 已就绪。
@@ -233,7 +233,7 @@ python tools\resume_check.py --write
 | Git 身份 | GitHub `Costiae`（SSH 已验证；提交邮箱用 noreply，不写入文档） |
 | 依赖 | Python `requests`；Node + `jsdom`（`npm install --prefix signer`） |
 | 会话 | `.doubao_session.json`（含 device_id / ttwid / 登录后另有 sessionid，**已 gitignore**） |
-| 隐私 | `docs/PRIVACY.md`：数据地图、出网三处、自查命令；`python -m doubao_client harden` 收紧 ACL |
+| 隐私 | `reference/STATE.md`：数据地图、出网三处、自查命令；`python -m doubao_client harden` 收紧 ACL |
 | 客户端包指纹 | `7EDA546F43AF056055A9AB74039106ED3D42A2D3C8540159A50D4BA720F37D32` |
 
 ## 仓库里没有的东西（有意为之）

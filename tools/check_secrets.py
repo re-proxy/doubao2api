@@ -87,7 +87,13 @@ def main() -> int:
 
     for rel in files:
         path = ROOT / rel
-        if not path.is_file() or path.suffix.lower() in SKIP_SUFFIX or path.name in SKIP_NAME:
+        try:
+            if not path.is_file():
+                continue
+        except OSError:
+            # a corrupted directory (WinError 1392) must not abort the scan
+            continue
+        if path.suffix.lower() in SKIP_SUFFIX or path.name in SKIP_NAME:
             continue
         if rel.replace("\\", "/").startswith(SKIP_PREFIX):
             continue

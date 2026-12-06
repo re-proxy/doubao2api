@@ -38,11 +38,11 @@
 | 流式 SSE 输出（OpenAI chunk 格式） | ✅ 已对真上游跑通 |
 | OpenAI 兼容 `/v1/chat/completions`、`/v1/models`、`/health`、`/auth/status` | ✅ |
 | 客户端自带签名 SDK 在 Node 里出 `X-Bogus` | ✅ 实测（`signer/selftest.js`） |
-| 免浏览器二维码登录 / Cookie 导入 | ✅ 二维码实测可取可轮询（`docs/LOGIN.md`） |
+| 免浏览器二维码登录 / Cookie 导入 | ✅ 二维码实测可取可轮询（`reference/PROTOCOL.md`） |
 | **匿名态直接对话**（不登录） | ✅ 实测可行：`ttwid` 即匿名身份，签名通过就有回答 |
 | 思维链（`reasoning_content`） | ⚠️ 请求侧已按客户端发 `use_deep_think`；**匿名态实测无 `10040` 块**（`think_chars=0`），需登录后复测 |
 | 多轮（`conversation_id` 续接） | ⚠️ 协议已实现；**匿名态实测上游只回 `conversation_id=0`**，续接需登录 |
-| 图片 / 文件输入、图片·视频·音乐生成 | 🚧 路线图（见 `docs/CLIENT_PROTOCOL.md` §3） |
+| 图片 / 文件输入、图片·视频·音乐生成 | 🚧 路线图（见 `reference/PROTOCOL.md`） |
 | 桌面端 agent 能力（`pip_main`、`aha_cua`、`task-mode`） | 🔍 仅记录，未接 |
 
 ### 限流与风控（实测）
@@ -204,7 +204,7 @@ signer/           Node 侧车：jsdom + 客户端自带 webmssdk（vendor 不随
 tools/            extract_assets.py（解包）、verify_live.py（传输层探针）、
                   e2e_check.py（真上游端到端）、mode_census.py（三档取证）、qr_login.py
 tools/recon/      解包期的取证脚本：strings/scan/ctx/find/paths/parse_pak/pb_dump
-docs/             CLIENT_PROTOCOL.md（材料 → 代码的证据链）、LOGIN.md
+reference/        PROTOCOL.md（协议与传输层实测）、STATE.md（现状与证据）
 tests/            18 个离线用例（协议、请求体、OpenAI 层）
 STATUS.md         当前状态与接力清单
 ```
@@ -219,16 +219,25 @@ STATUS.md         当前状态与接力清单
 | 部署 | 需要 `playwright install chromium`、内存数百 MB | `pip install requests` 即可 |
 | 脆弱点 | 页面一改版就崩；浏览器常驻 | SDK 与协议都来自同版本客户端，可重解包复核 |
 
-代价：客户端只把 `X-Bogus` 暴露成 API，`a_bogus` 需要网页侧胶水，目前不生成（详见 `docs/CLIENT_PROTOCOL.md` §3）。
+代价：客户端只把 `X-Bogus` 暴露成 API，`a_bogus` 需要网页侧胶水，目前不生成（详见 `reference/PROTOCOL.md`）。
 
 ## 出故障了
 
 先跑 `python -m doubao_client doctor`（加 `--live` 会真发一次请求）。
 
-最关键的一条判断：上游 `710022002` 有两种成因，处理方式相反——
-**冷启动后的第一个请求就被拒 = 签名 SDK 过期，要重建**；
-**连续请求之后被拒 = 突发限流，等约 63 分钟**。
-`hint` 字段会直接告诉你属于哪种，完整对照表见 **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)**。
+错误分两类，处理方式相反：
+
+| 错误码 | 含义 | 该怎么办 |
+| --- | --- | --- |
+| `710022002` | 突发限流 | 等（实测约 63 分钟），调大 `DOUBAO_MIN_INTERVAL` |
+| `710022004` | 更重的限流（上游文案就是 `rate limited`） | 等更久；浏览器养一下账号 |
+| `710020202` | 请求体形状错 | 看 `reference/PROTOCOL.md` §3 |
+| `710020702` | 服务端内部错误 | 通常伴随形状问题 |
+| `16` | 该应用无权限 | 路由不是桌面端那条 |
+| `4` | 参数错误 | 路由对了，缺字段 |
+| `710012000` | 身份失效 | `ttwid` 会自愈；否则重新登录 |
+
+完整证据链见 **[reference/STATE.md](reference/STATE.md)**。
 
 ```bash
 python tools/fetch_sdk.py --check      # 签名自检：SDK 还能用吗
@@ -243,7 +252,7 @@ Windows 上再用 `icacls` 去掉继承、只授权当前账户。仓库里不�
 登录页与登录接口**只允许回环地址**（跨主机需 `?key=`）。
 
 出网只有三处：`www.doubao.com`（业务）、`ttwid.bytedance.com`（`ttwid` 兜底）、`127.0.0.1`（本地签名侧车）。
-没有遥测，没有更新检查。完整数据地图与自查命令见 **[docs/PRIVACY.md](docs/PRIVACY.md)**。
+没有遥测，没有更新检查。完整数据地图与自查命令见 **reference/STATE.md**。
 
 ## 合规
 
