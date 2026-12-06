@@ -1,0 +1,12 @@
+
+### security_token_beat  -> 14 hits in 4 files
+   e00091_93.js           size=106794    offsets=[172915, 173120, 173434, 173512, 173594, 180399]
+   e00128_130.js          size=106794    offsets=[16344]
+   e06980_7721.js         size=106794    offsets=[23986, 24186, 24499, 24577, 24659, 24904]
+   e09869_10610.js        size=106794    offsets=[67035]
+
+### safety_alert  -> 11 hits in 7 files
+   e00128_130.js          size=106794    offsets=[31062, 31135, 31181]
+   e08305_9046.js         size=106794    offsets=[8113]
+   e08416_9157.js         size=106794    offsets=[2385]
+   e08577_9318.js         size=106794    offsets=[191154]
