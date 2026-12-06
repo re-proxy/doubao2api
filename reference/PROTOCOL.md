@@ -3,7 +3,80 @@
 > 本文取代已损坏的 `docs/`（原目录在文件系统层面损坏，无法读取或删除）。
 > 内容按已验证的事实重写，每条都标注依据。
 
-## 0. 登录：真实路径已从 SDK 里跑出来了
+## 0. 登录：已定位到「混淆层」但尚未打通
+
+**进展顺序**（每一层都是实测推出来的）：
+
+| 阶段 | 发现 | 错误码 |
+| --- | --- | --- |
+| 1 | 猜的路径全错（`/passport/web/sms/send_code/` 等不存在） | `16 该应用无权限` |
+| 2 | 从 SDK 模块表取出真表：`/passport/web/send_code/`、`/passport/aff/web/mobile/send_code/` | `1003 手机号错误` |
+| 3 | 表单编码（`x-www-form-urlencoded`）走另一条路径 | `3052 error` / `4 参数错误` |
+| 4 | **找到 `encryptParams` 的真实实现** | 见下 |
+
+### 关键：请求体是混淆过的
+
+`encryptParams`（模块 `lO` 的 `MF`）在发布构建里**不是恒等函数**——基类那个
+`(e,t)=>e` 只是默认值，`createPassportSDK()` 会用真实现覆盖它：
+
+```js
+MF: (e, t) => {
+  let n = 0, o = 0;
+  let s = { mix_mode: n, ...e };
+  for (key of t) {                       // t = ["mobile","type"]
+    if (s[key] !== undefined) { n |= 1; o |= 1; s[key] = i(s[key]); }
+  }
+  s.mix_mode = n;                        // 1
+  s.fixed_mix_mode = o;                  // 1
+  return s;
+}
+```
+
+而 `i()`（混淆函数）是：
+
+```js
+i = e => {
+  r = UTF8字节(e);
+  for each byte: t.push((5 ^ byte).toString(16));   // 每字节 XOR 5，转 hex
+  return t.join("");
+}
+```
+
+**这是简单可逆混淆，不是真加密**。已实现为 `doubao_client/passport_mix.py`：
+
+```python
+obfuscate("1")           -> "34"        # 0x31 ^ 5 = 0x34
+obfuscate("13800138000") -> "34363d353534363d353535"
+deobfuscate(...)         -> 原值（往返已验证）
+send_code_body("13800138000")
+  -> {"mix_mode": 1, "mobile": "3436…", "type": "32", "fixed_mix_mode": 1}
+```
+
+10 个单元测试（`tests/test_passport_mix.py`），算法已逐字节核对。
+
+### 还没打通的点（如实记录）
+
+带上混淆体后仍然 `1003`（web 路径）/ `4`（aff 路径）。说明还差一样东西，
+候选：
+
+1. `mix_mode` 的类型（数字 `1` vs 字符串 `"1"`）；
+2. `type` 是否也该混淆（客户端 `t` 列表确实包含 `"type"`，但也可能不同路由传不同列表）；
+3. jssdk 的签名 `sign`/`qs`（`vl()` 里有 `sha256(排序参数 & app_key=…)`，
+   但需要 `appKey`，当前配置为空所以可能跳过）。
+
+**验证这三点的唯一可靠办法**：让客户端 SDK 自己发请求并抓下来。
+`tools/probe_capture.py` + `signer/passport_capture.js` 已搭好
+（劫持 `XMLHttpRequest`/`fetch` 截获出站请求），但卡在 SDK 类实例化
+（`QV` 需要先初始化内部依赖，`MF` 是 getter 取不到值）。
+
+### 另一条已验证可行的路
+
+**Cookie 导入**完全可用（`python -m doubao_client login --cookie-file curl.txt`），
+四种格式都支持，不依赖短信流程。如果只是要用起来，这条没有阻塞。
+
+---
+
+
 
 **结论：`POST /passport/web/send_code/`，body `{mobile, type: 7}`。**
 
