@@ -10,10 +10,89 @@ import sys
 from .session import Session
 
 
+def _login_paired(args: argparse.Namespace, session: "Session") -> int:
+    """Print a URL, wait for a browser somewhere to post the session back.
+
+    This is the A+B flow that works across machines: start it inside the Docker
+    container, open the printed URL in your own browser, log in there, and the
+    session lands in the server's session file automatically.
+    """
+    import time
+
+    from .pairing import STORE
+
+    ticket = STORE.issue(note="cli --pair")
+    base = os.environ.get("DOUBAO_PUBLIC_URL", "http://127.0.0.1:9090").rstrip("/")
+    print("在浏览器里打开这个地址完成登录：")
+    print("  %s/login/browser?token=%s" % (base, ticket.token))
+    print("\n有效期 %d 分钟。等待回传…" % int(ticket.ttl))
+    print("（提示：设置 DOUBAO_PUBLIC_URL 指向容器对外地址，"
+          "例如 https://doubao.example.com）")
+
+    deadline = time.time() + args.timeout
+    seen = False
+    while time.time() < deadline:
+        current = STORE.get(ticket.token)
+        if current and current.state == "collected":
+            session.cookies.update(current.cookies)
+            if current.device_id:
+                session.device_id = current.device_id
+            elif current.cookies.get("passport_web_did"):
+                session.device_id = current.cookies["passport_web_did"]
+            path = session.save(args.session)
+            print("\n收到 %d 个 cookie，已保存到 %s (logged_in=%s)"
+                  % (len(current.cookies), path, session.has_login()))
+            return 0
+        if not seen:
+            print(".", end="", flush=True)
+            seen = True
+        else:
+            print(".", end="", flush=True)
+        time.sleep(2)
+    print("\n超时，没有收到回传。")
+    print("  确认你在浏览器里完成了登录并点了「提交登录」。")
+    return 1
+
+
 def _cmd_login(args: argparse.Namespace) -> int:
     from . import auth
 
     session = Session.load(args.session)
+
+    if getattr(args, "pair", False):
+        return _login_paired(args, session)
+
+    if getattr(args, "browser", False):
+        from .browser_login import (BrowserLoginError, detect_channel,
+                                    login_with_browser)
+
+        # prefer an already-installed Chromium: no download, and the same engine
+        # family the desktop client embeds
+        channel = getattr(args, "channel", "") or detect_channel()
+        which = channel or "playwright 自带 Chromium"
+        print("正在启动浏览器（%s%s）…" % (which, "，无头" if args.headless else ""))
+        try:
+            result = login_with_browser(
+                headless=args.headless, timeout_s=args.timeout, channel=channel,
+                on_ready=lambda url: print(
+                    "  窗口已打开：%s\n"
+                    "  请在窗口里完成手机号 + 验证码登录，完成后会自动继续。\n"
+                    "  （若提示风控，说明该浏览器被识别为自动化；"
+                    "改用 --pair 让你自己的浏览器来做）" % url),
+            )
+        except BrowserLoginError as e:
+            print("browser login failed: %s" % e)
+            if e.hint:
+                print("  -> %s" % e.hint)
+            return 1
+        session.cookies.update(result.cookies)
+        if result.device_id:
+            session.device_id = result.device_id
+        path = session.save(args.session)
+        print("login ok in %.1fs, %d cookies saved to %s (logged_in=%s)"
+              % (result.elapsed_s, len(result.cookies), path, session.has_login()))
+        return 0
+
     if args.sms:
         from .sms_login import LoginError, SmsLogin
 
@@ -186,6 +265,17 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--curl", default="", help="a pasted `curl ...` command (Copy as cURL)")
     pl.add_argument("--cookie-file", default="", help="json dict/list, Netscape cookies.txt, or a saved cURL command")
     pl.add_argument("--netscape", action="store_true", help="parse --cookie-file as Netscape cookies.txt")
+    pl.add_argument("--browser", action="store_true",
+                    help="log in with a real Chromium window (Playwright); "
+                         "the same engine the desktop client embeds")
+    pl.add_argument("--headless", action="store_true",
+                    help="with --browser: run without a window (may be refused by risk control)")
+    pl.add_argument("--channel", default="",
+                    help="with --browser: use an installed browser instead of the "
+                         "bundled one (chrome / msedge); auto-detected by default")
+    pl.add_argument("--pair", action="store_true",
+                    help="print a URL to open in your own browser, then wait for it to "
+                         "post the session back (A+B: works across machines)")
     pl.add_argument("--timeout", type=float, default=180.0)
     pl.set_defaults(func=_cmd_login)
 

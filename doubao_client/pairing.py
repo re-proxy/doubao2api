@@ -1,0 +1,122 @@
+"""One-shot pairing tokens for browser-driven login.
+
+The architecture this supports:
+
+    Docker (headless)                     user's machine
+    ------------------                    ---------------
+    /login/browser  ->  token  ------->   open the URL in a real browser
+                        ^                 log in on doubao.com
+                        |                 browser posts the cookies back
+    /login/collect  <-  cookies  <------- (carrying the same token)
+
+Why a token rather than "just post the cookies":
+
+  * the collector must be callable from a browser on another machine, so it cannot
+    rely on being loopback-only;
+  * a token bounds the damage: single use, short TTL, and the token is the only
+    thing an attacker would need to guess;
+  * the payload is a live session, so accepting an anonymous POST would let anyone
+    hand us a stranger's session — the token ties the payload to a login the server
+    actually asked for.
+
+Design: 32 random bytes, hex; consumed exactly once; TTL default 10 minutes.
+"""
+
+from __future__ import annotations
+
+import secrets
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+DEFAULT_TTL = 600.0
+
+
+@dataclass
+class Ticket:
+    token: str
+    created: float
+    ttl: float
+    note: str = ""
+    state: str = "pending"            # pending | collected | expired
+    cookies: dict[str, str] = field(default_factory=dict)
+    device_id: str = ""
+    collected_at: float = 0.0
+    error: str = ""
+
+    @property
+    def expired(self) -> bool:
+        return self.state != "collected" and (time.time() - self.created) > self.ttl
+
+    def as_public(self) -> dict[str, Any]:
+        """Never include the cookies themselves."""
+        return {
+            "token": self.token,
+            "state": "expired" if self.expired else self.state,
+            "created": int(self.created),
+            "expires_in": max(0, int(self.ttl - (time.time() - self.created))),
+            "note": self.note,
+            "cookie_count": len(self.cookies),
+            "device_id": self.device_id,
+            "error": self.error,
+        }
+
+
+class TicketStore:
+    """In-memory, thread-safe, bounded."""
+
+    def __init__(self, ttl: float = DEFAULT_TTL, keep: int = 32) -> None:
+        self.ttl = ttl
+        self.keep = keep
+        self._lock = threading.Lock()
+        self._items: dict[str, Ticket] = {}
+
+    def issue(self, note: str = "", ttl: float | None = None) -> Ticket:
+        token = secrets.token_hex(32)
+        ticket = Ticket(token=token, created=time.time(),
+                        ttl=float(ttl if ttl is not None else self.ttl), note=note)
+        with self._lock:
+            self._items[token] = ticket
+            self._trim()
+        return ticket
+
+    def get(self, token: str) -> Ticket | None:
+        with self._lock:
+            return self._items.get(token)
+
+    def consume(self, token: str, cookies: dict[str, str],
+                device_id: str = "") -> tuple[bool, str]:
+        """Attach a result to a pending ticket. Returns (ok, reason)."""
+        with self._lock:
+            ticket = self._items.get(token)
+            if ticket is None:
+                return False, "unknown token"
+            if ticket.state == "collected":
+                return False, "token already used"
+            if (time.time() - ticket.created) > ticket.ttl:
+                ticket.state = "expired"
+                return False, "token expired"
+            if not cookies:
+                return False, "no cookies supplied"
+            if not (cookies.get("sessionid") or cookies.get("sessionid_ss")):
+                return False, "the payload has no sessionid"
+            ticket.cookies = dict(cookies)
+            ticket.device_id = device_id
+            ticket.collected_at = time.time()
+            ticket.state = "collected"
+            return True, "ok"
+
+    def _trim(self) -> None:
+        if len(self._items) <= self.keep:
+            return
+        # drop the oldest, finished first
+        ordered = sorted(self._items.values(), key=lambda t: t.created)
+        for ticket in ordered:
+            if len(self._items) <= self.keep:
+                break
+            if ticket.state != "pending" or ticket.expired:
+                self._items.pop(ticket.token, None)
+
+
+STORE = TicketStore()

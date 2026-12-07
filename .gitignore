@@ -109,3 +109,6 @@ signer/vendor/web-*.js
 
 # probe output
 signer/route_sweep.js.orig
+
+# playwright browser session
+.browser_session.json

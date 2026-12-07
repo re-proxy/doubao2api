@@ -281,7 +281,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         path = self.path.split("?")[0].rstrip("/") or "/"
         query = self.path.split("?", 1)[1] if "?" in self.path else ""
-        if path in ("/login", "/login/qr", "/login/status"):
+        if path in ("/login", "/login/qr", "/login/status", "/login/browser",
+                    "/login/browser/url", "/login/pair/status"):
             if not self._authed_or_loopback():
                 return self._json(401, {"error": {"message": "invalid api key", "type": "auth"}})
             if path == "/login":
@@ -301,6 +302,57 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 return self.wfile.write(html)
+            if path == "/login/browser":
+                from .login_browser_page import LOGIN_BROWSER_PAGE
+                from .pairing import STORE
+
+                params = dict(p.split("=", 1) for p in query.split("&") if "=" in p) \
+                    if query else {}
+                ttl = float(params.get("ttl", 0) or 0) or None
+                ticket = STORE.issue(note=params.get("note", ""), ttl=ttl)
+                # the page is opened on the USER's machine, so build the URL from
+                # the host they reached us on unless a public base is configured
+                base = (os.environ.get("DOUBAO_PUBLIC_URL")
+                        or "http://%s" % (self.headers.get("host") or
+                                          "%s:%d" % self.server.server_address[:2]))
+                html = (LOGIN_BROWSER_PAGE
+                        .replace("__TOKEN__", ticket.token)
+                        .replace("__EXPIRES__", str(int(ticket.ttl)))
+                        ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(html)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return self.wfile.write(html)
+            if path == "/login/browser/url":
+                from .pairing import STORE
+
+                params = dict(p.split("=", 1) for p in query.split("&") if "=" in p) \
+                    if query else {}
+                ttl = float(params.get("ttl", 0) or 0) or None
+                ticket = STORE.issue(note=params.get("note", ""), ttl=ttl)
+                base = (os.environ.get("DOUBAO_PUBLIC_URL")
+                        or "http://%s" % (self.headers.get("host") or
+                                          "%s:%d" % self.server.server_address[:2]))
+                return self._json(200, {
+                    "ok": True,
+                    "ticket": ticket.as_public(),
+                    "url": "%s/login/browser?token=%s"
+                           % (base.rstrip("/"), ticket.token),
+                })
+            if path == "/login/pair/status":
+                from .pairing import STORE
+
+                params = dict(p.split("=", 1) for p in query.split("&") if "=" in p) \
+                    if query else {}
+                token = params.get("token", "")
+                if not token:
+                    return self._json(400, {"ok": False, "message": "token required"})
+                ticket = STORE.get(token)
+                if ticket is None:
+                    return self._json(404, {"ok": False, "message": "unknown token"})
+                return self._json(200, {"ok": True, **ticket.as_public()})
             if path == "/login/qr":
                 return self._qr_image()
             return self._qr_status(query)
@@ -328,6 +380,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?")[0].rstrip("/") or "/"
+        if path == "/login/collect":
+            # Reached from the USER's browser, possibly on another machine, so it is
+            # not loopback-only. The one-shot ticket IS the credential; the payload is
+            # only accepted for a ticket this server issued.
+            return self._login_collect()
         if path.startswith("/login/"):
             if not self._authed_or_loopback():
                 return self._json(401, {"error": {"message": "invalid api key", "type": "auth"}})
@@ -342,6 +399,62 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             return self._json(400, {"error": {"message": "bad json: %s" % e, "type": "bad_request"}})
         self._chat(body)
+
+    # -- browser-paired login ---------------------------------------------- #
+    def _login_collect(self) -> None:
+        """Receive a cookie jar from the user's browser, gated by a one-shot ticket."""
+        from .pairing import STORE
+
+        try:
+            length = int(self.headers.get("content-length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except Exception as e:
+            return self._json(400, {"ok": False, "message": "bad json: %s" % e})
+
+        token = str(body.get("token") or "").strip()
+        raw_cookies = body.get("cookies")
+        device_id = str(body.get("device_id") or "").strip()
+
+        if isinstance(raw_cookies, str):
+            from .browser_login import parse_cookie_header
+
+            cookies = parse_cookie_header(raw_cookies)
+        elif isinstance(raw_cookies, dict):
+            cookies = {str(k): str(v) for k, v in raw_cookies.items()}
+        else:
+            cookies = {}
+
+        if not token:
+            return self._json(400, {"ok": False, "message": "token required"})
+        if not cookies:
+            return self._json(400, {"ok": False, "message": "no cookies supplied"})
+
+        ok, reason = STORE.consume(token, cookies, device_id)
+        if not ok:
+            return self._json(400, {"ok": False, "message": reason})
+
+        # adopt it on the live client, exactly like the manual import path
+        client = get_client()
+        client.session.cookies.update(cookies)
+        if device_id:
+            client.session.device_id = device_id
+        elif cookies.get("passport_web_did"):
+            client.session.device_id = cookies["passport_web_did"]
+        try:
+            client.session.save()
+        except Exception:
+            pass
+        http = getattr(client, "http", None)
+        if http is not None:
+            http.cookies.update(cookies)
+        STATE["client"] = client
+
+        LOGIN_STATE["flow"] = None
+        return self._json(200, {
+            "ok": True,
+            "cookies": len(cookies),
+            "logged_in": client.session.has_login(),
+        })
 
     # -- phone + SMS login (slider is solved in the user's browser) --------- #
     def _login_post(self, path: str) -> None:
