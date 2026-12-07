@@ -101,6 +101,48 @@ class TicketTest(unittest.TestCase):
         self.assertLessEqual(len(store._items), 6)   # pending ones are kept
 
 
+class BlobTest(unittest.TestCase):
+    """The offline path: no connectivity between the browser and the server."""
+
+    def test_roundtrip(self):
+        cookies = {"sessionid": "abc", "ttwid": "1%7Cx", "uid_tt": "9"}
+        blob = pairing.make_blob("tok", cookies, "dev1")
+        back, device, token = pairing.read_blob(blob)
+        self.assertEqual(back, cookies)
+        self.assertEqual(device, "dev1")
+        self.assertEqual(token, "tok")
+
+    def test_blob_is_linesafe(self):
+        blob = pairing.make_blob("t", {"sessionid": "x"})
+        self.assertNotIn("\n", blob)
+        self.assertEqual(blob, blob.strip())
+
+    def test_survives_pasted_whitespace(self):
+        blob = pairing.make_blob("t", {"sessionid": "x"})
+        mangled = blob[:10] + "\n  " + blob[10:] + "\n"
+        back, _, _ = pairing.read_blob(mangled)
+        self.assertEqual(back["sessionid"], "x")
+
+    def test_rejects_garbage(self):
+        for bad in ("", "   ", "not-base64!!!", "YWJj"):
+            with self.assertRaises(ValueError):
+                pairing.read_blob(bad)
+
+    def test_rejects_empty_cookie_map(self):
+        import base64
+        import json
+
+        payload = json.dumps({"token": "t", "cookies": {}}).encode()
+        with self.assertRaises(ValueError):
+            pairing.read_blob(base64.b64encode(payload).decode())
+
+    def test_unicode_values(self):
+        cookies = {"note": "中文", "sessionid": "s"}
+        blob = pairing.make_blob("t", cookies)
+        back, _, _ = pairing.read_blob(blob)
+        self.assertEqual(back["note"], "中文")
+
+
 class EndpointTest(unittest.TestCase):
     """Drives the real HTTP handler for the pairing endpoints."""
 

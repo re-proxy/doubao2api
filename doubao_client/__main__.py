@@ -59,6 +59,27 @@ def _cmd_login(args: argparse.Namespace) -> int:
 
     session = Session.load(args.session)
 
+    if getattr(args, "import_blob", ""):
+        from .pairing import read_blob
+
+        try:
+            cookies, device_id, token = read_blob(args.import_blob)
+        except ValueError as e:
+            print("无法解析这段内容：%s" % e)
+            print("  请确认完整复制了「离线转移」框里的整段内容。")
+            return 1
+        session.cookies.update(cookies)
+        if device_id:
+            session.device_id = device_id
+        elif cookies.get("passport_web_did"):
+            session.device_id = cookies["passport_web_did"]
+        path = session.save(args.session)
+        print("已导入 %d 个 cookie -> %s (logged_in=%s)"
+              % (len(cookies), path, session.has_login()))
+        if token:
+            print("  （来自一次浏览器登录，token %s…）" % token[:12])
+        return 0
+
     if getattr(args, "pair", False):
         return _login_paired(args, session)
 
@@ -276,6 +297,9 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--pair", action="store_true",
                     help="print a URL to open in your own browser, then wait for it to "
                          "post the session back (A+B: works across machines)")
+    pl.add_argument("--import-blob", default="",
+                    help="import a session pasted from the browser page's offline "
+                         "transfer box (no network needed between the two machines)")
     pl.add_argument("--timeout", type=float, default=180.0)
     pl.set_defaults(func=_cmd_login)
 

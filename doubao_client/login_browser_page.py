@@ -125,6 +125,14 @@ LOGIN_BROWSER_PAGE = r"""<!doctype html><meta charset="utf-8">
   </div>
 
   <div id="msg"></div>
+
+  <!-- offline transfer: used when this browser cannot reach the server at all -->
+  <div id="blobwrap" style="display:none;margin-top:18px;border-top:1px solid var(--line);
+                            padding-top:14px">
+    <h2 style="font-size:13px;margin-top:0">离线转移（不需要任何连通性）</h2>
+    <textarea id="blob" readonly style="min-height:90px"></textarea>
+    <p id="blobhint" style="white-space:pre-wrap;font-size:12.5px"></p>
+  </div>
 </div>
 <script>
 const $ = id => document.getElementById(id);
@@ -185,27 +193,45 @@ $('submit').onclick = async () => {
     return;
   }
 
+  // A blob is the offline path: it needs no connectivity between this browser and
+  // the server. base64(JSON) keeps it copy-paste safe.
+  const payload = JSON.stringify({
+    token, device_id: cookies.passport_web_did || '', cookies,
+  });
+  const blob = btoa(unescape(encodeURIComponent(payload)));
+
   $('submit').disabled = true;
   msg('正在回传到服务器…');
   try {
     const r = await fetch('/login/collect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token, cookies, device_id: cookies.passport_web_did || '' }),
+      body: payload,
     });
     const j = await r.json();
     if (j.ok) {
       show('s3', 3);
       $('done').textContent = '已回传 ' + names.length + ' 个 cookie。';
       msg('');
-    } else {
-      msg(j.message || '回传失败', 'err');
-      $('submit').disabled = false;
+      return;
     }
+    msg(j.message || '回传失败', 'err');
+    offerBlob(blob, names.length);
   } catch (e) {
-    msg('回传失败：' + e.message, 'err');
-    $('submit').disabled = false;
+    // no route to the server (different device / no tunnel): hand over the blob
+    msg('连不上服务器（' + e.message + '）。已改为「离线转移」方式，见下方。', 'warn');
+    offerBlob(blob, names.length);
   }
 };
+
+function offerBlob(blob, count) {
+  $('blobwrap').style.display = 'block';
+  $('blob').value = blob;
+  $('blobhint').textContent =
+    '把上面这一整段（共 ' + blob.length + ' 字符，含 ' + count +
+    ' 个 cookie）复制，然后在服务器上运行：\n\n' +
+    '  python -m doubao_client login --import-blob "<粘贴>"';
+  $('submit').disabled = false;
+}
 </script>
 """

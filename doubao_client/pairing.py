@@ -120,3 +120,44 @@ class TicketStore:
 
 
 STORE = TicketStore()
+
+
+def make_blob(token: str, cookies: dict[str, str], device_id: str = "") -> str:
+    """Pack a session into a copy-paste-safe string for the offline path.
+
+    Used when the browser that completed the login cannot reach this server at all
+    (different physical machine, no tunnel). The blob is base64 JSON so it survives
+    chat apps, shells and clipboard round-trips.
+    """
+    import base64
+    import json
+
+    payload = {"token": token, "device_id": device_id, "cookies": dict(cookies)}
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return base64.b64encode(raw).decode("ascii")
+
+
+def read_blob(blob: str) -> tuple[dict[str, str], str, str]:
+    """Return (cookies, device_id, token) from a blob. Raises ValueError."""
+    import base64
+    import json
+
+    text = (blob or "").strip()
+    # tolerate whitespace/newlines from copy-paste
+    text = "".join(text.split())
+    if not text:
+        raise ValueError("空的内容")
+    try:
+        raw = base64.b64decode(text, validate=True)
+    except Exception as e:
+        raise ValueError("不是有效的 base64：%s" % e) from e
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except Exception as e:
+        raise ValueError("内容不是预期的 JSON：%s" % e) from e
+    cookies = payload.get("cookies") or {}
+    if not isinstance(cookies, dict) or not cookies:
+        raise ValueError("内容里没有 cookie")
+    return ({str(k): str(v) for k, v in cookies.items()},
+            str(payload.get("device_id") or ""),
+            str(payload.get("token") or ""))
