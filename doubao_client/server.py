@@ -309,15 +309,22 @@ class Handler(BaseHTTPRequestHandler):
                 params = dict(p.split("=", 1) for p in query.split("&") if "=" in p) \
                     if query else {}
                 ttl = float(params.get("ttl", 0) or 0) or None
-                ticket = STORE.issue(note=params.get("note", ""), ttl=ttl)
-                # the page is opened on the USER's machine, so build the URL from
-                # the host they reached us on unless a public base is configured
+
+                # A token in the query means the caller already issued a ticket (the
+                # CLI does this). Reuse it instead of minting a second one, otherwise
+                # the page carries a token the waiting process never sees.
+                existing = params.get("token", "").strip()
+                ticket = STORE.get(existing) if existing else None
+                if ticket is None:
+                    ticket = STORE.issue(note=params.get("note", ""), ttl=ttl)
+
                 base = (os.environ.get("DOUBAO_PUBLIC_URL")
                         or "http://%s" % (self.headers.get("host") or
                                           "%s:%d" % self.server.server_address[:2]))
                 html = (LOGIN_BROWSER_PAGE
                         .replace("__TOKEN__", ticket.token)
                         .replace("__EXPIRES__", str(int(ticket.ttl)))
+                        .replace("__OFFLINE__", "false")
                         ).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")

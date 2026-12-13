@@ -44,6 +44,18 @@ def _cmd_login(args: argparse.Namespace) -> int:
     if getattr(args, "pair", False):
         return _login_paired(args, session)
 
+    # Bare `login` means the container path. `--browser` is the exception, so the
+    # default has to be decided only after ruling out every other explicit flag.
+    explicit = any([
+        getattr(args, "browser", False),
+        getattr(args, "sms", ""),
+        getattr(args, "cookies", ""),
+        getattr(args, "curl", ""),
+        getattr(args, "cookie_file", ""),
+    ])
+    if not explicit:
+        return _login_paired(args, session)
+
     if getattr(args, "browser", False):
         from .browser_login import (BrowserLoginError, detect_channel,
                                     login_with_browser)
@@ -238,7 +250,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--session", default=os.environ.get("DOUBAO_SESSION_FILE", ".doubao_session.json"))
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    pl = sub.add_parser("login", help="QR login (headless) or import cookies")
+    pl = sub.add_parser(
+        "login",
+        help="log in. Default is the container path (--pair); see --browser for "
+             "desktop-only use",
+        description=(
+            "Log in to Doubao.\n\n"
+            "Default (--pair) is built for the container deployment: no browser is "
+            "needed here, it binds a listener for a browser elsewhere and writes an "
+            "offline page for when that browser cannot reach us at all.\n\n"
+            "Only use --browser on a machine that actually has Chrome/Edge installed."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     pl.add_argument("--sms", default="", help="phone number: log in with an SMS code")
     pl.add_argument("--code", default="", help="SMS code (prompted for when omitted)")
     pl.add_argument("--new-account", action="store_true",

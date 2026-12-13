@@ -120,3 +120,5 @@ doubao-login-*.html
 *.egg-info/
 build/
 .pair_test.json
+
+.pair_test.json
