@@ -1,0 +1,8 @@
+Metadata-Version: 2.4
+Name: doubao2api-client
+Version: 0.1.0
+Summary: Browserless Doubao API, driven by the official PC client protocol (OpenAI-compatible)
+Requires-Python: >=3.10
+License-File: LICENSE
+Requires-Dist: requests>=2.31
+Dynamic: license-file

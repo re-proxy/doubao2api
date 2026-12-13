@@ -150,6 +150,9 @@ const qs = new URLSearchParams(location.search);
 // the server injects the token so the page works even if the URL is truncated
 const token = qs.get('token') || '__TOKEN__';
 const EXPIRES = __EXPIRES__;
+// offline copies are written to disk and opened with file://; there is no server
+// to talk to, so skip the POST entirely and go straight to the blob
+const OFFLINE = '__OFFLINE__' === 'true';
 if (!token) {
   msg('缺少 token。请回到服务器端的登录页面重新发起。', 'err');
   $('open').disabled = true;
@@ -201,6 +204,15 @@ $('submit').onclick = async () => {
   const blob = btoa(unescape(encodeURIComponent(payload)));
 
   $('submit').disabled = true;
+
+  // offline copy: no server exists, so never attempt the request
+  if (OFFLINE) {
+    msg('离线页面：已生成可复制的文本，见下方。', 'ok');
+    offerBlob(blob, names.length);
+    $('submit').disabled = false;
+    return;
+  }
+
   msg('正在回传到服务器…');
   try {
     const r = await fetch('/login/collect', {

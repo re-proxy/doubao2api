@@ -112,3 +112,6 @@ signer/route_sweep.js.orig
 
 # playwright browser session
 .browser_session.json
+
+# offline login pages written by --pair
+doubao-login-*.html

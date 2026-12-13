@@ -1,77 +1,83 @@
-# 浏览器登录：三种连通性场景
+# 浏览器登录：假设服务器在远程容器里
 
-## 先纠正一个说法
+## 设计前提
 
-`--pair` 不是"回调"。**方向是浏览器主动连服务器**，不是服务器连浏览器。
+服务器跑在**远程容器**里，因此：
 
-```
-浏览器打开的页面       http://server:9090/login/browser?token=xxx
-                              ↑ 页面本身就来自服务器
-页面里的代码           fetch('/login/collect')      ← 相对路径
-                              ↓ 解析为
-                       http://server:9090/login/collect
-```
+- ❌ **不能**拉起 Chromium（这正是我们要避免的 884MB 镜像）
+- ❌ 通常**没有**公网入口
+- ✅ 用户浏览器可能在完全不同的网络里
 
-因为是**相对路径**，它必然指向"提供这个页面的那台机器"。
-所以前提是：**浏览器能访问服务器**。
+`--pair` 按这三种连通性设计，**任何一层都能走通一个**。
 
-如果服务器根本不可达，页面就打不开——不是回调失败，是连门都进不去。
+## 三种连通性，两种落地方式
 
-## 三种场景，三种方案
+### 方式一：浏览器能访问服务器
 
-| 场景 | 方案 | 需要什么 |
-| --- | --- | --- |
-| 浏览器与服务器同机 | `--pair` | 无 |
-| 远程 Docker，端口可达 | `--pair`（设 `DOUBAO_PUBLIC_URL`） | 端口映射或公网域名 |
-| **完全不可达（跨设备、无隧道）** | **`--import-blob`** | **无，纯复制粘贴** |
-
-## 方案三：离线转移（无需任何连通性）
-
-这是跨物理设备唯一可靠的路径。
-
-浏览器侧：
-1. 打开任一可用的页面副本（或直接用浏览器登录豆包）
-2. 登录后取出 Cookie
-3. 页面会生成一段 base64 文本
-
-服务器侧：
 ```powershell
-python -m doubao_client login --import-blob "eyJ0b2tlbiI6..."
+doubao-client login --pair --pair-port 9555
 ```
 
-blob 是 base64(JSON)，含 `token` + `device_id` + `cookies`，可安全穿过聊天软件、
-终端、剪贴板，并且容忍首尾空白和换行。
+命令会**自己绑定监听**，然后打印：
 
-## 为什么不能用更"自动"的方式
+```
+监听地址：http://0.0.0.0:9555
+方式一 · 浏览器能访问本服务时，打开这个地址：
+  http://<ip>:9555/login/browser?token=...
+```
 
-想要真正无需人工的跨设备传输，只有两条路：
+容器部署要告诉它对外地址：
 
-| 方式 | 问题 |
-| --- | --- |
-| 服务器主动连浏览器 | 浏览器不在服务器网络上，且没有公网入口 |
-| 第三方中转（pastebin 之类） | 把活会话交给第三方，安全性更差 |
+```powershell
+$env:DOUBAO_PUBLIC_URL = "https://doubao.example.com"
+doubao-client login --pair
+```
 
-复制粘贴一段 base64，是安全性和可行性的最佳平衡点。**把活会话发给第三方服务
-换取"自动化"，是我不愿意做的设计。**
+### 方式二：浏览器完全连不上
 
-## 页面读不到 sessionid 的原因
+```powershell
+doubao-client login --pair
+```
 
-`sessionid` 是 HttpOnly，`document.cookie` 看不到它。这是浏览器的安全设计，
-不是我们的 bug。所以页面只能请你从 DevTools 的 Request Headers 里复制整行
-`Cookie:`，或者用页面上给出的 `document.cookie` 片段（当它恰好包含所需字段时）。
+它会顺手写出一个**自包含的 HTML 文件**：
+
+```
+已把页面写到 F:\...\doubao-login-f0c98468.html
+```
+
+把这个文件拿到你自己的电脑上，**双击用浏览器打开**（`file://`，不需要任何服务器），
+登录豆包、粘贴 Cookie，页面会生成一段 base64 文本。把文本复制回服务器：
+
+```powershell
+doubao-client login --import-blob "eyJ0b2tlbiI6..."
+```
+
+离线模式下页面**不会发起任何网络请求**（代码里 `if (OFFLINE) return;` 在 fetch 之前）。
+
+## 为什么不用浏览器自动化
+
+| 方案 | 镜像 | 远程容器可用 | 被风控概率 |
+| --- | --- | --- | --- |
+| 容器内 Chromium | ~884 MB | ✅ 但要装浏览器 | 高（`webdriver: true`） |
+| `--pair` 方式一 | 0 | ✅ | 低（用户真实浏览器） |
+| `--pair` 方式二 | 0 | ✅ | 最低 |
 
 ## 命令一览
 
 ```powershell
-# 1. 同机或可达：浏览器完成，自动回传
-python -m doubao_client login --pair
+# 远程容器，浏览器可达
+doubao-client login --pair
 
-# 2. 服务器有浏览器：由服务器拉起本机 Chrome
-python -m doubao_client login --browser
+# 远程容器，浏览器不可达（推荐：把生成的 html 拷到本机打开）
+doubao-client login --pair
+doubao-client login --import-blob "<粘贴>"
 
-# 3. 跨设备 / 不可达：粘贴一段文本
-python -m doubao_client login --import-blob "<粘贴>"
-
-# 4. 最原始：粘贴 Cookie 字符串
-python -m doubao_client login --cookies "sessionid=...; ttwid=..."
+# 只在这台机器有桌面浏览器时才有意义（不适用于远程容器）
+doubao-client login --browser
 ```
+
+## 安全
+
+- 令牌一次性、10 分钟有效、32 字节随机
+- `/login/collect` 用令牌鉴权，不是靠 loopback——因为它本来就要被外部访问
+- 会话不经任何第三方

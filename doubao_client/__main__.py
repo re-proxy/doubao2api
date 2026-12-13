@@ -10,48 +10,9 @@ import sys
 from .session import Session
 
 
-def _login_paired(args: argparse.Namespace, session: "Session") -> int:
-    """Print a URL, wait for a browser somewhere to post the session back.
-
-    This is the A+B flow that works across machines: start it inside the Docker
-    container, open the printed URL in your own browser, log in there, and the
-    session lands in the server's session file automatically.
-    """
-    import time
-
-    from .pairing import STORE
-
-    ticket = STORE.issue(note="cli --pair")
-    base = os.environ.get("DOUBAO_PUBLIC_URL", "http://127.0.0.1:9090").rstrip("/")
-    print("在浏览器里打开这个地址完成登录：")
-    print("  %s/login/browser?token=%s" % (base, ticket.token))
-    print("\n有效期 %d 分钟。等待回传…" % int(ticket.ttl))
-    print("（提示：设置 DOUBAO_PUBLIC_URL 指向容器对外地址，"
-          "例如 https://doubao.example.com）")
-
-    deadline = time.time() + args.timeout
-    seen = False
-    while time.time() < deadline:
-        current = STORE.get(ticket.token)
-        if current and current.state == "collected":
-            session.cookies.update(current.cookies)
-            if current.device_id:
-                session.device_id = current.device_id
-            elif current.cookies.get("passport_web_did"):
-                session.device_id = current.cookies["passport_web_did"]
-            path = session.save(args.session)
-            print("\n收到 %d 个 cookie，已保存到 %s (logged_in=%s)"
-                  % (len(current.cookies), path, session.has_login()))
-            return 0
-        if not seen:
-            print(".", end="", flush=True)
-            seen = True
-        else:
-            print(".", end="", flush=True)
-        time.sleep(2)
-    print("\n超时，没有收到回传。")
-    print("  确认你在浏览器里完成了登录并点了「提交登录」。")
-    return 1
+# the --pair implementation lives in its own module: it binds a listener,
+# writes an offline page, and must never grow a browser dependency
+from ._pair_cmd import _login_paired, _write_offline_page  # noqa: E402,F401
 
 
 def _cmd_login(args: argparse.Namespace) -> int:
@@ -295,8 +256,13 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --browser: use an installed browser instead of the "
                          "bundled one (chrome / msedge); auto-detected by default")
     pl.add_argument("--pair", action="store_true",
-                    help="print a URL to open in your own browser, then wait for it to "
-                         "post the session back (A+B: works across machines)")
+                    help="pair with a browser on another machine: starts a listener "
+                         "and writes an offline login page (no Chromium needed here)")
+    pl.add_argument("--pair-host", default="0.0.0.0",
+                    help="with --pair: address to bind (default 0.0.0.0 so a "
+                         "container port mapping can reach it)")
+    pl.add_argument("--pair-port", type=int, default=0,
+                    help="with --pair: port to bind (0 = pick a free one)")
     pl.add_argument("--import-blob", default="",
                     help="import a session pasted from the browser page's offline "
                          "transfer box (no network needed between the two machines)")
