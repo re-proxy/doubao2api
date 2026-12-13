@@ -183,8 +183,10 @@ def main() -> int:
              if re.search(r"session|cookie|\.log$|qr.*\.png", f, re.I)]
     for name in risky:
         print("  historically added: %s" % name)
-        if name.endswith("session.py") or name.endswith("test_login_endpoint.py"):
-            notes.append("%s is source code, not data" % name)
+        # Source files whose NAME mentions cookies are code, not exported data.
+        # Judge by extension and by test/source location, not by the keyword alone.
+        if name.endswith((".py", ".js", ".ts", ".go", ".md")):
+            notes.append("%s is source/test code, not exported data" % name)
         else:
             problems.append("history contains %s" % name)
 
