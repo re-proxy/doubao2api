@@ -1,2 +1,0 @@
-[console_scripts]
-doubao-client = doubao_client.__main__:main

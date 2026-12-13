@@ -115,3 +115,8 @@ signer/route_sweep.js.orig
 
 # offline login pages written by --pair
 doubao-login-*.html
+
+# local editable-install artefacts
+*.egg-info/
+build/
+.pair_test.json

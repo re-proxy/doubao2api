@@ -15,7 +15,7 @@
 ### 方式一：浏览器能访问服务器
 
 ```powershell
-doubao-client login --pair --pair-port 9555
+python -m doubao_client login --pair --pair-port 9555
 ```
 
 命令会**自己绑定监听**，然后打印：
@@ -30,13 +30,13 @@ doubao-client login --pair --pair-port 9555
 
 ```powershell
 $env:DOUBAO_PUBLIC_URL = "https://doubao.example.com"
-doubao-client login --pair
+python -m doubao_client login --pair
 ```
 
 ### 方式二：浏览器完全连不上
 
 ```powershell
-doubao-client login --pair
+python -m doubao_client login --pair
 ```
 
 它会顺手写出一个**自包含的 HTML 文件**：
@@ -49,7 +49,7 @@ doubao-client login --pair
 登录豆包、粘贴 Cookie，页面会生成一段 base64 文本。把文本复制回服务器：
 
 ```powershell
-doubao-client login --import-blob "eyJ0b2tlbiI6..."
+python -m doubao_client login --import-blob "eyJ0b2tlbiI6..."
 ```
 
 离线模式下页面**不会发起任何网络请求**（代码里 `if (OFFLINE) return;` 在 fetch 之前）。
@@ -66,14 +66,14 @@ doubao-client login --import-blob "eyJ0b2tlbiI6..."
 
 ```powershell
 # 远程容器，浏览器可达
-doubao-client login --pair
+python -m doubao_client login --pair
 
 # 远程容器，浏览器不可达（推荐：把生成的 html 拷到本机打开）
-doubao-client login --pair
-doubao-client login --import-blob "<粘贴>"
+python -m doubao_client login --pair
+python -m doubao_client login --import-blob "<粘贴>"
 
 # 只在这台机器有桌面浏览器时才有意义（不适用于远程容器）
-doubao-client login --browser
+python -m doubao_client login --browser
 ```
 
 ## 安全
