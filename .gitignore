@@ -122,3 +122,5 @@ build/
 .pair_test.json
 
 .pair_test.json
+
+reference/request_cookie_audit.json

@@ -96,8 +96,32 @@ class Session:
         return "; ".join("%s=%s" % (k, v) for k, v in self.cookies.items() if v)
 
     def has_login(self) -> bool:
-        return bool(self.cookies.get("sessionid") or self.cookies.get("sessionid_ss")
-                    or self.cookies.get("sid_tt"))
+        """Is there a credential the WEB API recognises?
+
+        Measured 2026-12-13 by capturing 501 real requests from a logged-in Chrome:
+
+            the business requests carry  user_token, flow_cur_user_sec_id, ttwid,
+            passport_csrf_token, s_v_web_id  -- and never sessionid.
+
+        `sessionid` belongs to the desktop client's own system. A jar holding one (our
+        old exports did) still gets 710012001 登录已过期 from /chat/completion, which is
+        why "has sessionid" is not the same as "logged in".
+
+        Both are accepted here so either kind of jar is importable, but the web key is
+        what actually works.
+        """
+        return bool(
+            self.cookies.get("user_token")
+            or self.cookies.get("flow_cur_user_sec_id")
+            or self.cookies.get("sessionid")
+            or self.cookies.get("sessionid_ss")
+            or self.cookies.get("sid_tt")
+        )
+
+    def has_web_login(self) -> bool:
+        """The stricter test: a credential the web API is known to accept."""
+        return bool(self.cookies.get("user_token")
+                    or self.cookies.get("flow_cur_user_sec_id"))
 
     def missing_key_cookies(self) -> list[str]:
         return [k for k in KEY_COOKIES if not self.cookies.get(k)]
