@@ -177,6 +177,64 @@ def _truncate(value: str, keep: int = 6) -> str:
     return value if len(value) <= keep else value[:keep] + ".."
 
 
+def _looks_like_json(text: str) -> bool:
+    stripped = text.lstrip()
+    return stripped.startswith("[") or stripped.startswith("{")
+
+
+def _cookies_from_json_text(target: dict[str, str], text: str) -> bool:
+    """Handle the JSON exports that browser extensions produce.
+
+    Shapes seen in the wild:
+
+      EditThisCookie / Cookie-Editor
+        [{"name":"sessionid","value":"...","domain":".doubao.com",
+          "path":"/","secure":true,"httpOnly":true,"sameSite":"no_restriction",
+          "expirationDate":1796...}]
+
+      "Get cookies.txt LOCALLY" (JSON mode) / Puppeteer storageState
+        {"cookies":[{"name":"...","value":"...","domain":"..."}]}
+
+      Chrome DevTools "Copy all as JSON" (Application > Cookies table)
+        [{"name":"...","value":"...","domain":"...","path":"/", ...}]
+
+      A plain map          {"sessionid":"...","ttwid":"..."}
+
+    All of them reduce to name/value pairs, which `_cookies_from_mapping` already
+    understands; this only has to get the text parsed and reject rubbish.
+    """
+    try:
+        obj = json.loads(text)
+    except Exception:
+        return False
+    if not isinstance(obj, (dict, list)):
+        return False
+    before = len(target)
+    _cookies_from_mapping(target, obj)
+    return len(target) > before
+
+
+def _cookies_from_tabbed(target: dict[str, str], text: str) -> int:
+    """Tab-separated `name<TAB>value` pairs, as some extensions emit.
+
+    Distinguished from Netscape by field count: Netscape is 7+ columns and starts
+    with a domain (often `.doubao.com`), while this form is exactly two columns.
+    """
+    count = 0
+    for line in text.splitlines():
+        line = line.rstrip("\n")
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        fields = [f.strip() for f in line.split("\t")]
+        if len(fields) != 2:
+            continue
+        name, value = fields
+        if name and value:
+            target[name] = value
+            count += 1
+    return count
+
+
 def _merge_cookie_string(target: dict[str, str], raw: str) -> None:
     text = raw.strip()
     if text.lower().startswith("cookie:"):
@@ -740,6 +798,19 @@ def import_cookies(session: Session | None = None, *, cookie_string: str = "",
         if looks_like_curl(cookie_string):
             if not _cookies_from_curl(sess.cookies, cookie_string):
                 raise AuthError("the string looks like cURL but carries no cookie header")
+        elif _looks_like_json(cookie_string):
+            # EditThisCookie / Cookie-Editor / DevTools "Copy as JSON" /
+            # Puppeteer storageState all land here
+            if not _cookies_from_json_text(sess.cookies, cookie_string):
+                raise AuthError(
+                    "看起来是 JSON，但没有解析出 cookie。"
+                    "期望 [{\"name\":..., \"value\":...}] 或 {\"cookies\":[...]}")
+        elif "\t" in cookie_string and _cookies_from_tabbed(sess.cookies, cookie_string):
+            # some extensions emit `name<TAB>value`
+            pass
+        elif _looks_like_netscape(cookie_string):
+            if not _cookies_from_netscape(sess.cookies, cookie_string):
+                raise AuthError("看起来是 Netscape cookies.txt，但没有解析出 cookie")
         else:
             _merge_cookie_string(sess.cookies, cookie_string)
 

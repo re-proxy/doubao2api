@@ -10,6 +10,32 @@
 
 `--pair` 按这三种连通性设计，**任何一层都能走通一个**。
 
+## Cookie 导出格式：各浏览器/扩展不一样
+
+不同工具导出的格式差别很大，导入器现在全部支持：
+
+| 来源 | 形态 | 识别 |
+| --- | --- | --- |
+| DevTools → Network → Request Headers → `Cookie:` | `a=1; b=2` | ✅ |
+| DevTools → Application → Cookie 表格 → Copy all as JSON | `[{"name":..,"value":..}]` | ✅ |
+| **EditThisCookie / Cookie-Editor** 导出 | 同上（带 secure/httpOnly/sameSite） | ✅ |
+| **Puppeteer / Playwright storageState** | `{"cookies":[...],"origins":[]}` | ✅ |
+| **Get cookies.txt LOCALLY** | Netscape，7 列 Tab 分隔 | ✅ |
+| 部分扩展的纯列表 | `name<TAB>value` | ✅ |
+| Copy as cURL | `curl ... -H "Cookie: ..."` | ✅ |
+| `document.cookie` 输出 | `a=1; b=2` | ✅ |
+
+**注意：这些格式里绝大多数都不含 `sessionid`**，
+因为它是 `HttpOnly`（实测：36 个 cookie 里 22 个是 HttpOnly，包括 `sessionid`）。
+
+所以**只有两条路能拿到完整会话**：
+
+1. **浏览器自动化**（Playwright/CDP 读 context.cookies）—— 唯一能拿到 HttpOnly 的方式
+2. **DevTools → Network → 某个请求的 `Request Headers` → 复制整行 `Cookie:`**
+   —— 浏览器会把它自动带上，所以这一行是完整的
+
+`document.cookie` 和大多数扩展导出**拿不到 `sessionid`**，导入后会缺关键字段。
+
 ## 三种连通性，两种落地方式
 
 ### 方式一：浏览器能访问服务器

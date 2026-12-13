@@ -1,0 +1,303 @@
+{
+ "url": "https://www.doubao.com/chat/",
+ "channel": "chrome",
+ "steps": [],
+ "webdriver": false,
+ "cookies_before": [
+  "hook_slardar_session_id",
+  "ttwid",
+  "i18next"
+ ],
+ "cookies_after": [
+  {
+   "name": "hook_slardar_session_id",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": "www.doubao.com",
+   "len": 34
+  },
+  {
+   "name": "ttwid",
+   "httpOnly": true,
+   "secure": true,
+   "sameSite": "None",
+   "domain": ".doubao.com",
+   "len": 127
+  },
+  {
+   "name": "i18next",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Strict",
+   "domain": "www.doubao.com",
+   "len": 2
+  },
+  {
+   "name": "feishu_dpop_keypair",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 560
+  },
+  {
+   "name": "bd_sso_hi3jfd",
+   "httpOnly": true,
+   "secure": true,
+   "sameSite": "None",
+   "domain": ".doubao.com",
+   "len": 46
+  },
+  {
+   "name": "dbx-web-theme",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 5
+  },
+  {
+   "name": "conversation_list_v2_group_mode",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": "www.doubao.com",
+   "len": 4
+  },
+  {
+   "name": "passport_csrf_token",
+   "httpOnly": false,
+   "secure": true,
+   "sameSite": "None",
+   "domain": ".doubao.com",
+   "len": 32
+  },
+  {
+   "name": "passport_csrf_token_default",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 32
+  },
+  {
+   "name": "flow_user_country",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".www.doubao.com",
+   "len": 2
+  },
+  {
+   "name": "biz_trace_id",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 8
+  },
+  {
+   "name": "s_v_web_id",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": "www.doubao.com",
+   "len": 52
+  },
+  {
+   "name": "user_token",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 130
+  },
+  {
+   "name": "LARK_SUITE_ACCESS_TOKEN",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 1046
+  },
+  {
+   "name": "passport_mfa_token",
+   "httpOnly": true,
+   "secure": true,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 194
+  },
+  {
+   "name": "d_ticket",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 37
+  },
+  {
+   "name": "multi_sids",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 50
+  },
+  {
+   "name": "odin_tt",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 128
+  },
+  {
+   "name": "n_mh",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 43
+  },
+  {
+   "name": "passport_auth_status",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 35
+  },
+  {
+   "name": "passport_auth_status_ss",
+   "httpOnly": true,
+   "secure": true,
+   "sameSite": "None",
+   "domain": ".doubao.com",
+   "len": 35
+  },
+  {
+   "name": "sid_guard",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 93
+  },
+  {
+   "name": "uid_tt",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 32
+  },
+  {
+   "name": "uid_tt_ss",
+   "httpOnly": true,
+   "secure": true,
+   "sameSite": "None",
+   "domain": ".doubao.com",
+   "len": 32
+  },
+  {
+   "name": "sid_tt",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 32
+  },
+  {
+   "name": "sessionid",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 32
+  },
+  {
+   "name": "sessionid_ss",
+   "httpOnly": true,
+   "secure": true,
+   "sameSite": "None",
+   "domain": ".doubao.com",
+   "len": 32
+  },
+  {
+   "name": "session_tlb_tag",
+   "httpOnly": true,
+   "secure": true,
+   "sameSite": "None",
+   "domain": ".doubao.com",
+   "len": 90
+  },
+  {
+   "name": "is_staff_user",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 5
+  },
+  {
+   "name": "has_biz_token",
+   "httpOnly": true,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 5
+  },
+  {
+   "name": "sid_ucp_v1",
+   "httpOnly": true,
+   "secure": true,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 157
+  },
+  {
+   "name": "ssid_ucp_v1",
+   "httpOnly": true,
+   "secure": true,
+   "sameSite": "None",
+   "domain": ".doubao.com",
+   "len": 157
+  },
+  {
+   "name": "x-tt-multi-sids",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 68
+  },
+  {
+   "name": "flow_cur_user_sec_id",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 76
+  },
+  {
+   "name": "flow_multi_user_sec_info",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 96
+  },
+  {
+   "name": "flow_account_sync_event",
+   "httpOnly": false,
+   "secure": false,
+   "sameSite": "Lax",
+   "domain": ".doubao.com",
+   "len": 103
+  }
+ ],
+ "jar_size": 36,
+ "account_probe": "{\"data\":{\"app_id\":497858,\"app_user_info\":{\"bui_audit_info\":\"{\\\"audit_status\\\":2,\\\"is_auditing\\\":false,\\\"last_modify_time\\\":1756367798,\\\"unpass_reason\\\":\\\"\\\"}\"},\"avatar_url\":\"https://p6-passport.byteacctimg.com/img/user-avatar/assets/e7b19241fb224cea967dfaea35448102_1080_1080.png~300x300.image\",\"bg_i"
+}
