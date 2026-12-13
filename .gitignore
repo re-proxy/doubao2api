@@ -124,3 +124,8 @@ build/
 .pair_test.json
 
 reference/request_cookie_audit.json
+
+reference/all_requests.json
+reference/browser_chat_request.json
+.browser_jar.txt
+.web_session.json
