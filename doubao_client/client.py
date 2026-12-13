@@ -33,6 +33,17 @@ NOT_LOGGED_IN_CODES = {710012000, 710012001, 1000001}
 STALE_IDENTITY_CODES = {710012000, 710012001}
 BAD_REQUEST_CODES = {710020202}
 
+# Codes that LOOK like risk control but are really an expired session, seen when the
+# request carries query parameters the upstream rejects before it checks auth.
+#
+# Measured 2026-12-13: with an expired cookie jar, /chat/completion answers
+# 710022004 (no params), 710022002 (minimal params) or 710012001 (with params);
+# reading only the numeric code produced a wrong "account throttled, waiting does
+# not help" diagnosis. The raw JSON body always says which case it is, so the
+# classifier consults the body text, not just the number.
+EXPIRY_MASQUERADE_CODES = {710022002, 710022004}
+EXPIRY_MARKERS = ("登录已过期", "login invalid", "重新登录")
+
 
 class DoubaoError(RuntimeError):
     """A failure the caller can act on.
@@ -415,6 +426,14 @@ class DoubaoClient:
                     code = int(data.get("code") or data.get("error_code") or 0)
             except Exception:
                 pass
+
+        # An expired session can masquerade as risk control depending on the query
+        # parameters. The body always names the real cause, so trust it over the code.
+        if code in EXPIRY_MASQUERADE_CODES and any(m in text for m in EXPIRY_MARKERS):
+            return NotLoggedIn(
+                "upstream says the session expired (code %s, body says 登录已过期)" % code,
+                code=code, upstream={"status": status, "body": text})
+
         if status == 401 or code in NOT_LOGGED_IN_CODES:
             return NotLoggedIn("upstream says the session is not logged in (code %s)" % (code or status),
                                code=code, upstream={"status": status, "body": text})

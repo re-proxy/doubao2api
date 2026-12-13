@@ -59,7 +59,31 @@ USER_AGENT = os.environ.get("DOUBAO_USER_AGENT") or (
 
 
 def common_params(session: Any) -> dict[str, str]:
-    """Query parameters every desktop request carries."""
+    """Query parameters every request carries.
+
+    `DOUBAO_AID_MODE` selects the set (default "desktop", the measured client set):
+
+        desktop   the full desktop parameter block, including aid/real_aid
+        minimal   only device_id / tea_uuid / device_platform / language / region
+
+    Note on a past misdiagnosis: 710022004 and 710022002 were read as "risk control
+    that waiting cannot clear". They were in fact surface symptoms of an expired
+    session; the raw body says 710012001 "登录已过期". Do not change this on the
+    strength of those codes — check the raw response first.
+    """
+    mode = os.environ.get("DOUBAO_AID_MODE", "desktop").strip().lower()
+    if mode == "minimal":
+        p: dict[str, str] = {
+            "device_platform": "web",
+            "language": "zh",
+            "region": "cn",
+        }
+        if session.device_id:
+            p["device_id"] = session.device_id
+        if session.tea_uuid:
+            p["tea_uuid"] = session.tea_uuid
+        return p
+
     return {
         "aid": AID,
         "real_aid": AID,
