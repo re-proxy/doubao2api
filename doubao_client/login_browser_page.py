@@ -190,9 +190,12 @@ $('submit').onclick = async () => {
   }
   const names = Object.keys(cookies);
   if (!names.length) { msg('没解析出任何 cookie', 'err'); return; }
-  if (!(cookies.sessionid || cookies.sessionid_ss)) {
-    msg('没有 sessionid —— 这说明你复制的不是登录后的 Cookie，或者缺少 HttpOnly 部分。'
-        + '请用方式 A 从 Request Headers 复制完整的一行。', 'err');
+  // The web build logs in with user_token, not sessionid; accept any real credential.
+  if (!(cookies.user_token || cookies.flow_cur_user_sec_id
+        || cookies.sessionid || cookies.sessionid_ss)) {
+    msg('没有找到登录凭据（user_token / sessionid）—— 这说明你复制的不是登录后的 '
+        + 'Cookie，或者缺少 HttpOnly 部分。请用方式 A 从 Request Headers 复制完整的一行。',
+        'err');
     return;
   }
 

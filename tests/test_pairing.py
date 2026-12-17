@@ -66,6 +66,18 @@ class TicketTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("sessionid", reason)
 
+    def test_consume_accepts_web_user_token(self):
+        """The web build logs in with user_token; sessionid is the desktop key."""
+        t = self.store.issue()
+        ok, reason = self.store.consume(t.token, {"user_token": "ut-123", "ttwid": "x"})
+        self.assertTrue(ok, reason)
+        self.assertEqual(t.state, "collected")
+
+    def test_consume_accepts_flow_cur_user_sec_id(self):
+        t = self.store.issue()
+        ok, reason = self.store.consume(t.token, {"flow_cur_user_sec_id": "sec-1"})
+        self.assertTrue(ok, reason)
+
     def test_consume_once(self):
         t = self.store.issue()
         ok, _ = self.store.consume(t.token, {"sessionid": "abc"})

@@ -32,6 +32,15 @@ from typing import Any
 
 DEFAULT_TTL = 600.0
 
+# Any of these proves the browser actually logged in. The web build uses
+# user_token/flow_cur_user_sec_id; sessionid belongs to the desktop client.
+LOGIN_CREDENTIAL_KEYS = ("user_token", "flow_cur_user_sec_id",
+                         "sessionid", "sessionid_ss", "sid_tt")
+
+
+def has_login_credential(cookies: dict[str, str]) -> bool:
+    return any(cookies.get(k) for k in LOGIN_CREDENTIAL_KEYS)
+
 
 @dataclass
 class Ticket:
@@ -99,8 +108,9 @@ class TicketStore:
                 return False, "token expired"
             if not cookies:
                 return False, "no cookies supplied"
-            if not (cookies.get("sessionid") or cookies.get("sessionid_ss")):
-                return False, "the payload has no sessionid"
+            if not has_login_credential(cookies):
+                return False, ("the payload carries no login credential "
+                               "(need user_token / flow_cur_user_sec_id / sessionid)")
             ticket.cookies = dict(cookies)
             ticket.device_id = device_id
             ticket.collected_at = time.time()

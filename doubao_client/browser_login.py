@@ -25,8 +25,11 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 LOGIN_URL = "https://www.doubao.com/chat/"
-# cookies that must be present for the session to be usable
-REQUIRED = ("sessionid",)
+# cookies that must be present for the session to be usable.
+# The web build uses user_token / flow_cur_user_sec_id; sessionid is the desktop
+# client's credential. Accepting either is what makes a real browser login count.
+REQUIRED = ("user_token", "flow_cur_user_sec_id",
+            "sessionid", "sessionid_ss", "sid_tt")
 
 # A real Chromium is already installed on most desktops. Using it avoids a ~680 MB
 # Playwright download, and — more importantly — it is the same engine family the
