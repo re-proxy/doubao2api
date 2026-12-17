@@ -65,15 +65,57 @@ pair 流程原本强制要求 `sessionid`，但网页登录拿到的是 `user_to
 - `login_browser_page.py` 前端校验同步放宽
 - `browser_login.py` 的 `REQUIRED` 同步包含 `user_token`
 
-## 生成：仍然被上游挡
+## 更正：之前不是"上游限流"，是会话过期
 
-容器内用这份网页 jar 试了三种 `/chat/completion` 形态：
+上面那一版用的是 12-13 抓的 jar。12-17 复查时 `/passport/account/info/v2/` 对
+它返回 `{"error_code":13,"description":"会话过期，请重新登录"}`。拿这个过期会话
+调用 `/chat/completion`，上游会回 `710022002 当前服务访问频繁` —— 很容易误读成
+限流。
 
-| 形态 | 结果 |
+用浏览器**重新登录**后拿到 36 个 cookie（`user_token` + `sessionid` 都在），同一份
+代码、同一个容器，一次就通了：
+
+```
+=== health ===
+{"status":"ok","logged_in":true,"sign_mode":"client","device_id":"...","uptime_s":1.6}
+
+=== chat ===
+{"object":"chat.completion","conversation_id":"38460943535417346",
+ "choices":[{"message":{"role":"assistant","content":"收到"},"finish_reason":"stop"}]}
+
+=== doctor --live ===
+[OK] session / sdk / signing / live   replied 16 chars
+
+=== streaming ===
+data: {"choices":[{"delta":{"content":"一"}}]}
+data: {"choices":[{"delta":{"content":"，二，三 ✨\n"}}]}
+
+=== multi-turn ===
+user: 记住数字 47 -> assistant: 47
+```
+
+也就是说 **Docker 部署整条链路（构建 → 登录 → 生成）已经跑通**，与容器环境无关。
+
+## 顺带确认：网页的 /chat/completion 长什么样
+
+真实 Chrome 里抓到网页自己的请求，与我们的客户端请求差异如下（但都非必须）：
+
+- URL 多了 `a_bogus`（184 字符）与若干 web 字段（`pc_version=3.50.4`、
+  `web_platform=browser`、`os=windows`、`tz_name=Asia/Shanghai`、`web_tab_id`…）
+- body 多了 `client_meta` 和 `option`（`agent_mode`、`conversation_init_option` 等）
+- `a_bogus` 由页面打过补丁的 `fetch` 自动追加（`bdms-sdk` 里的 `frontierSign`）
+- 重放捕获的请求会得到 `710020702 system error`（签名绑定请求，不能复用）
+
+但用**新的会话**直接走 `doubao_client`（桌面参数 + X-Bogus 签名、不带 a_bogus）
+仍然成功，说明这些差异并非必需 —— 关键是会话本身有效。
+
+## 错误码的真实含义（12-17 修正）
+
+| 码 / 现象 | 实际原因 |
 | --- | --- |
-| 裸请求 / web 参数（无浏览器 UA） | `710012001 登录已过期` |
-| 浏览器 UA + web 参数 | `710022002 当前服务访问频繁，请稍后重试` |
-| 容器 `/v1/chat/completions`（桌面参数 + X-Bogus 签名） | `710022002` |
+| `710022002 当前服务访问频繁` | **过期会话**也会得到它（实测）；新会话正常 |
+| `710012001 登录已过期` | 会话过期（取决于请求形态/UA） |
+| `710020702 system error` | 重放/非法签名的请求 |
 
-所以登录态已经在容器里正确建立，**卡点在 `/chat/completion` 的上游限流**，
-与 Docker 环境、凭据无关。
+`client.py` 的两处提示文案已按此修正（先查会话、再谈限流）。
+

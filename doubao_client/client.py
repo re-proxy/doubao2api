@@ -380,43 +380,32 @@ class DoubaoClient:
     # error mapping
     # ------------------------------------------------------------------ #
     def _captcha_hint(self) -> str:
-        """710022004: the account/IP is throttled beyond a simple burst limit.
+        """710022004: measured to coincide with an EXPIRED session as well.
 
-        Measured: the upstream body says ``rate limited``; waiting 1h46m did not
-        clear it, and a fresh cookie export from a real browser session did not
-        either. So this is a heavier throttle, not a captcha and not an SDK bug —
-        the account has to be warmed up in a real browser before it works again.
+        2026-12-17: with a web session whose /passport/account/info/v2/ answered
+        "会话过期", /chat/completion returned 710022002 (and, with other query
+        shapes, 710022004 / 710012001). After a fresh browser login the very same
+        request succeeded. So check the session first; only if it is known-good
+        treat this as an upstream throttle.
         """
-        return ("Upstream says 'rate limited' (710022004): a heavier throttle than "
-                "the burst limit. Measured: waiting ~2h did not clear it, and fresh "
-                "cookies from a normal browser login did not either, while signing "
-                "still works. Warm the account up in a real browser (open "
-                "https://www.doubao.com, sign in as the same account, send a few "
-                "messages over a few minutes, clear any captcha), then re-export and "
-                "re-import cookies. If it persists for a day, treat this account as "
-                "temporarily unusable for automation.")
+        return ("Upstream answered 710022004. Check the session first: an expired "
+                "cookie jar has produced this code as well (verify with "
+                "`python -m doubao_client doctor --live`, or re-login in a browser). "
+                "If the session is fresh, back off and lower the request rate.")
 
     def _risk_control_hint(self) -> str:
-        """710022002 means "no" but not why.
+        """710022002: upstream says 当前服务访问频繁; an expired session also shows it.
 
-        Two causes, opposite responses:
-          * burst limit  -> wait (measured: ~63 min), keep DOUBAO_MIN_INTERVAL up;
-          * stale SDK    -> the client shipped a new webmssdk; rebuild it.
-        Tell them apart by history: a brand-new process whose *first* request is
-        rejected cannot be rate limited, so the signature is the suspect.
+        Measured 2026-12-17: a jar whose session had expired answered 710022002
+        for /chat/completion; after a fresh browser login the same request
+        returned content. So the first thing to rule out is the session, not the
+        signer and not a throttle.
         """
-        now = time.time()
-        fresh = self._total <= 1
-        idle = self._last_success and (now - self._last_success) > 600
-        if fresh or idle:
-            return ("Likely a stale signing SDK, not a rate limit: this was the "
-                    "first request in a while and it was refused outright. "
-                    "Check with `python tools/fetch_sdk.py --check`; if it fails, "
-                    "rebuild via `python tools/fetch_sdk.py --version <new> --force`.")
-        return ("Likely the burst limit (per-IP, measured ~63 min to clear). "
-                "Raise DOUBAO_MIN_INTERVAL (e.g. 3) and back off. If it keeps "
-                "happening with a slow request rate, run "
-                "`python tools/fetch_sdk.py --check` to rule out a stale SDK.")
+        return ("Upstream says 当前服务访问频繁 (710022002). Measured: this is also "
+                "what an EXPIRED web session gets — check with "
+                "`python -m doubao_client doctor --live`, re-export cookies from a "
+                "fresh browser login if expired. If the session is fresh, it is an "
+                "upstream throttle: wait and slow down (DOUBAO_MIN_INTERVAL).")
 
     def _raise_for(self, status: int, text: str, code: int = 0) -> DoubaoError:
         if not code:

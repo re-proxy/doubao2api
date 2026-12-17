@@ -1,8 +1,9 @@
 """Failure modes must be actionable: the right diagnosis, not just an error.
 
-The dangerous case is that a stale signature SDK and a burst rate limit both
-surface as upstream 710022002 — one needs a rebuild, the other needs patience.
-These tests pin down the distinction and the shapes callers receive.
+Measured 2026-12-17: an EXPIRED web session answers 710022002 ("当前服务访问频繁")
+to /chat/completion, and the same request succeeds after a fresh browser login. So
+the hint now points at the session first; the old "stale signing SDK" wording was a
+guess and told the caller to do the wrong thing.
 """
 
 import unittest
@@ -20,23 +21,24 @@ def client(**state) -> DoubaoClient:
 
 
 class HintTest(unittest.TestCase):
-    def test_first_request_is_suspected_stale_sdk(self):
+    def test_hint_points_at_the_session_first(self):
+        # an expired session produces this code; the hint must say so
         c = client(_total=1, _last_success=0.0)
         hint = c._risk_control_hint()
-        self.assertIn("stale signing SDK", hint)
-        self.assertIn("fetch_sdk.py --check", hint)
+        self.assertIn("session", hint.lower())
+        self.assertIn("doctor", hint)
 
-    def test_burst_after_recent_success(self):
+    def test_burst_hint_mentions_throttle_and_interval(self):
         import time
         c = client(_total=12, _last_success=time.time() - 5)
         hint = c._risk_control_hint()
-        self.assertIn("burst limit", hint)
+        self.assertIn("throttle", hint)
         self.assertIn("DOUBAO_MIN_INTERVAL", hint)
 
-    def test_long_idle_is_suspected_stale_sdk(self):
+    def test_hint_mentions_expired_for_long_idle(self):
         import time
         c = client(_total=5, _last_success=time.time() - 3600)
-        self.assertIn("stale signing SDK", c._risk_control_hint())
+        self.assertIn("EXPIRED", c._risk_control_hint())
 
 
 class PayloadTest(unittest.TestCase):
