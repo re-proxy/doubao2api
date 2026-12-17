@@ -42,7 +42,7 @@
 | **匿名态直接对话**（不登录） | ✅ 实测可行：`ttwid` 即匿名身份，签名通过就有回答 |
 | 思维链（`reasoning_content`） | ⚠️ 请求侧已按客户端发 `use_deep_think`；**匿名态实测无 `10040` 块**（`think_chars=0`），需登录后复测 |
 | 多轮（`conversation_id` 续接） | ⚠️ 协议已实现；**匿名态实测上游只回 `conversation_id=0`**，续接需登录 |
-| 图片 / 文件输入、图片·视频·音乐生成 | 🚧 路线图（见 `reference/PROTOCOL.md`） |
+| 图片 / 文件输入、图片·视频·音乐生成 | ✅ 生图和视频生成已实现：`POST /v1/images/generations`、`POST /v1/videos/generations`（见下节）；图片/文件**输入**与音乐生成仍是路线图 |
 | 桌面端 agent 能力（`pip_main`、`aha_cua`、`task-mode`） | 🔍 仅记录，未接 |
 
 ### 限流与风控（实测）
@@ -168,12 +168,50 @@ for chunk in client.chat.completions.create(
 
 请求体额外支持 `conversation_id`（续接多轮）与 `bot_id`（覆盖默认 Bot）。
 
-| `GET /v1/models` | 模型列表 |
+| `GET /v1/models` | 模型列表（含 Seedream / Seedance 媒体模型） |
 | `GET /health` | 进程健康（不含网络探测） |
 | `GET /auth/status` | 会话探活（会真发一次对话） |
 | `GET /login` | 浏览器扫码登录页（仅回环地址免 Key） |
 | `GET /login/qr` · `GET /login/status` | 二维码 PNG / 轮询状态（供脚本调用） |
 | `POST /v1/chat/completions` | 对话，`stream` 可选 |
+| `POST /v1/images/generations` | 生图（OpenAI images 格式），返回 `data: [{url}]` |
+| `POST /v1/videos/generations` | 视频生成（异步任务，阻塞等待成片 URL） |
+
+### 生图
+
+```bash
+curl http://127.0.0.1:9090/v1/images/generations \
+  -H "Content-Type: application/json" -d '{
+    "model": "Seedream 4.5",
+    "prompt": "一只橘猫，水彩风格",
+    "ratio": "16:9"
+  }'
+```
+
+返回 `{"created":..., "data":[{"url":"..."}], "images":[...]}`。
+字段兼容：`ratio` / `aspect_ratio` / OpenAI 的 `size`（如 `1024x1024` → `1:1`）、
+`style`、`n`（1-4，逐次调用）、`response_format`（`url` 或 `b64_json`）。
+模型：`Seedream 5.0` / `Seedream 5.0 Lite` / `Seedream 4.5` / `Seedream 4.0`。
+
+### 视频
+
+```bash
+curl -m 600 http://127.0.0.1:9090/v1/videos/generations \
+  -H "Content-Type: application/json" -d '{
+    "model": "Seedance 2.0 Mini",
+    "prompt": "一只柴犬在沙滩上奔跑",
+    "duration": 5,
+    "ratio": "16:9"
+  }'
+```
+
+上游是异步的：提交后约 1-5 分钟成片。本接口**阻塞等待**视频 URL
+（轮询会话消息直到出现 `creation` 里的视频），超时返回 504。
+返回 `{"status":"completed","data":[{"url","cover_url"}],"videos":[{"video_url","cover_url"}]}`。
+模型：`Seedance 2.5` / `Seedance 2.0` / `Seedance 2.0 Mini`；`duration` 4-15 秒（默认 10）。
+
+> 视频/生图消耗每日免费额度；额度用尽时上游会在消息里给出相应提示，接口按上游错误返回。
+
 
 登录接口默认**只允许本机访问**（`127.0.0.1`/`::1`）；即使设了 `DOUBAO_API_KEY`，本机浏览器也能直接打开 `/login` 扫码。
 

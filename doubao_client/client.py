@@ -19,6 +19,7 @@ import requests
 
 from . import block_protocol as bp
 from . import im_protocol as im
+from . import media as media
 from . import params, protocol
 from .session import Session
 from .signer import Signature, Signer, SignerUnavailable
@@ -336,6 +337,149 @@ class DoubaoClient:
         if not out.conversation_id:
             out.conversation_id = self.last_conversation_id
         return out
+
+    # ------------------------------------------------------------------ #
+    # image / video generation (web samantha endpoints)
+    # ------------------------------------------------------------------ #
+    def _post_events(self, path: str, body: dict[str, Any],
+                     timeout: float = 180.0) -> tuple[str, list[dict[str, Any]]]:
+        """POST a JSON body, read the SSE stream, return (raw_text, frames)."""
+        raw = json.dumps(body, ensure_ascii=False)
+        self._total += 1
+        self._throttle()
+        self.bootstrap()
+        try:
+            url, headers = self._signed(path, raw)
+        except SignerUnavailable as e:
+            raise SignerBroken("cannot sign the request: %s" % e) from e
+        headers.update({"Content-Type": "application/json; encoding=utf-8",
+                        "Agw-Js-Conv": "str"})
+        resp = self.http.post(url, data=raw.encode("utf-8"), headers=headers,
+                              timeout=timeout, stream=True)
+        ctype = resp.headers.get("content-type") or ""
+        if "event-stream" not in ctype:
+            detail = (resp.text or "")[:800]
+            resp.close()
+            raise self._raise_for(resp.status_code, detail)
+        chunks: list[bytes] = []
+        try:
+            for chunk in resp.iter_content(chunk_size=None):
+                if chunk:
+                    chunks.append(chunk)
+        finally:
+            resp.close()
+        text = b"".join(chunks).decode("utf-8", "replace")
+        return text, media.events_from_text(text)
+
+    def _media_error(self, blocker: tuple[str, int, str]) -> DoubaoError:
+        kind, code, msg = blocker
+        if kind == "not_logged_in":
+            return NotLoggedIn(msg or "session expired", code=code)
+        if kind == "risk_control":
+            hint = self._risk_control_hint() if code == 710022002 else self._captcha_hint()
+            return RiskControl(msg or "risk control", code=code, hint=hint)
+        if kind == "quota":
+            return DoubaoError(msg or "quota exhausted", kind="quota",
+                               hint="daily quota exhausted; wait for it to reset or use another account")
+        return DoubaoError(msg or "upstream error", code=code, kind="upstream")
+
+    def generate_image(self, prompt: str, *, model: str = "", ratio: str = "1:1",
+                       style: str = "", timeout: float = 180.0) -> list[str]:
+        """Generate images; returns a list of image URLs."""
+        body = media.build_image_body(prompt, model=model or media.DEFAULT_IMAGE_MODEL,
+                                      ratio=ratio, style=style)
+        text, frames = self._post_events(media.IMAGE_PATH, body, timeout=timeout)
+        blocker = media.find_blocker(text, frames)
+        if blocker:
+            raise self._media_error(blocker)
+        urls = media.extract_image_urls(frames)
+        if not urls:
+            said = media.collect_text(frames)
+            raise DoubaoError("image generation returned no image: %s" % (said[:300] or "empty"),
+                              kind="upstream")
+        self._last_success = time.time()
+        return urls
+
+    def _latest_messages(self, conversation_id: str, batch_size: int = 30) -> list[dict[str, Any]]:
+        """POST /alice/conversation/latest_messagelist (web query, unsigned)."""
+        q = media.messagelist_query(self.session)
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "*/*",
+            "Referer": params.BASE_URL + "/chat/" + conversation_id,
+            "Origin": params.BASE_URL,
+            "Agw-Js-Conv": "str, str",
+        }
+        r = self.http.post(params.BASE_URL + "/alice/conversation/latest_messagelist",
+                           params=q,
+                           json={"request_list": [{"conversation_id": conversation_id,
+                                                   "batch_size": batch_size}]},
+                           headers=headers, timeout=60)
+        try:
+            data = r.json()
+        except Exception as e:
+            raise DoubaoError("latest_messagelist returned non-json (HTTP %s): %s"
+                              % (r.status_code, (r.text or "")[:200])) from e
+        code = data.get("code")
+        if code:
+            msg = str(data.get("msg") or "")
+            if str(code) in ("710012000", "710012001", "1000001") or "登录已过期" in msg:
+                raise NotLoggedIn("latest_messagelist: %s (code %s)" % (msg or "not logged in", code),
+                                  code=int(code) if str(code).isdigit() else 0)
+            raise DoubaoError("latest_messagelist error: %s" % msg,
+                              kind="upstream", code=int(code) if str(code).isdigit() else 0)
+        return (((data.get("data") or {}).get("message_map") or {}).get(conversation_id)) or []
+
+    def generate_video(self, prompt: str, *, model: str = "", duration: int = 10,
+                       ratio: str = "16:9", timeout: float = 600.0,
+                       poll_interval: float = 6.0) -> dict[str, Any]:
+        """Generate a video; blocks until a URL is available (or timeout).
+
+        The web build answers the submission with "正在生成…" and no task url; the
+        finished video arrives later as a NEW message in the conversation
+        (block_type 2074, creations[].video.download_url). So we poll
+        /alice/conversation/latest_messagelist for that message.
+        """
+        body = media.build_video_body(prompt, model=model or media.DEFAULT_VIDEO_MODEL,
+                                      duration=duration, ratio=ratio)
+        text, frames = self._post_events(media.VIDEO_PATH, body, timeout=180.0)
+        blocker = media.find_blocker(text, frames)
+        if blocker:
+            raise self._media_error(blocker)
+
+        cid = (media.extract_conversation_id(text, frames)
+               or media.conversation_id(frames) or self.last_conversation_id)
+
+        def result(video: dict[str, Any], msg: str = "") -> dict[str, Any]:
+            self._last_success = time.time()
+            return {"url": video.get("url", ""),
+                    "cover_url": video.get("cover_url") or video.get("cover", ""),
+                    "task_id": video.get("task_id", ""),
+                    "conversation_id": cid, "message": msg}
+
+        # old event_type protocol: the url may already be in the submit stream
+        videos = media.extract_video_urls(frames)
+        if videos:
+            return result(videos[0], media.collect_text(frames))
+
+        if not cid:
+            raise DoubaoError("video task was not accepted: no conversation id",
+                              kind="upstream")
+
+        deadline = time.time() + timeout
+        last_text = ""
+        while time.time() < deadline:
+            # Do not swallow errors here: an expired session must surface as
+            # NotLoggedIn at once, not keep the poll loop silent for 10 minutes.
+            msgs = self._latest_messages(cid)
+            video = media.video_from_messages(msgs)
+            if video and video.get("url"):
+                return result(video, last_text)
+            time.sleep(poll_interval)
+
+        raise DoubaoError("video task in conversation %s timed out waiting for a url"
+                          % cid, kind="timeout",
+                          hint="doubao is still generating; check the web UI later")
 
     # ------------------------------------------------------------------ #
     # legacy endpoint (kept for comparison; no multi-turn, no reasoning)

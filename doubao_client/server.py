@@ -5,6 +5,8 @@ Endpoints
     GET  /auth/status
     GET  /v1/models
     POST /v1/chat/completions        (stream + non-stream)
+    POST /v1/images/generations      (OpenAI images API)
+    POST /v1/videos/generations      (blocks until the video URL is ready)
 
 Auth: set DOUBAO_API_KEY to require `Authorization: Bearer <key>`.
 `DOUBAO_API_KEY=any` accepts any non-empty token.
@@ -31,6 +33,47 @@ MODELS = {
     "doubao-think": {"need_deep_think": 1, "label": "think (reasoning trace)"},
     "doubao-expert": {"need_deep_think": 3, "label": "expert (deep reasoning)"},
 }
+
+# Media models. Kept apart from MODELS so /v1/chat/completions does not accept them.
+IMAGE_MODELS = {
+    "Seedream 5.0": {"kind": "image", "ratios": ["1:1", "16:9", "9:16", "4:3", "3:4"],
+                     "label": "豆包生图旗舰档"},
+    "Seedream 5.0 Lite": {"kind": "image", "ratios": ["1:1", "16:9", "9:16", "4:3", "3:4"],
+                          "label": "生图 Lite"},
+    "Seedream 4.5": {"kind": "image", "ratios": ["1:1", "16:9", "9:16", "4:3", "3:4"],
+                     "label": "默认生图档"},
+    "Seedream 4.0": {"kind": "image", "ratios": ["1:1", "16:9", "9:16", "4:3", "3:4"],
+                     "label": "生图 4.0"},
+}
+VIDEO_MODELS = {
+    "Seedance 2.5": {"kind": "video", "durations": [5, 10],
+                     "ratios": ["16:9", "9:16", "1:1"], "label": "视频高画质档"},
+    "Seedance 2.0": {"kind": "video", "durations": [5, 10],
+                     "ratios": ["16:9", "9:16", "1:1"], "label": "默认视频档"},
+    "Seedance 2.0 Mini": {"kind": "video", "durations": [5, 10],
+                          "ratios": ["16:9", "9:16", "1:1"], "label": "视频快速档"},
+}
+
+
+def _ratio_from_size(size: str) -> str:
+    """Map an OpenAI `size` (e.g. 1024x1024 / 1792x1024) onto a ratio string."""
+    s = (size or "").strip().lower().replace(" ", "")
+    known = {"1024x1024": "1:1", "1792x1024": "16:9", "1024x1792": "9:16",
+             "1152x864": "4:3", "864x1152": "3:4", "1280x720": "16:9",
+             "720x1280": "9:16", "1024x1536": "3:4", "1536x1024": "4:3"}
+    if s in known:
+        return known[s]
+    if "x" in s:
+        try:
+            w, h = s.split("x", 1)
+            w, h = int(w), int(h)
+            from math import gcd
+
+            g = gcd(w, h)
+            return "%d:%d" % (w // g, h // g)
+        except Exception:
+            return ""
+    return s if ":" in s else ""
 
 API_KEY = os.environ.get("DOUBAO_API_KEY", "")
 STATE: dict[str, Any] = {"client": None, "started": time.time(), "requests": 0, "lock": threading.Lock()}
@@ -378,9 +421,20 @@ class Handler(BaseHTTPRequestHandler):
         if not self._require_auth():
             return
         if path == "/v1/models":
-            return self._json(200, {"object": "list", "data": [
+            data = [
                 {"id": mid, "object": "model", "created": 0, "owned_by": "doubao",
-                 "description": meta["label"]} for mid, meta in MODELS.items()]})
+                 "description": meta["label"]} for mid, meta in MODELS.items()
+            ]
+            for mid, meta in IMAGE_MODELS.items():
+                data.append({"id": mid, "object": "model", "created": 0,
+                             "owned_by": "doubao", "description": meta["label"],
+                             "kind": "image", "ratios": meta["ratios"]})
+            for mid, meta in VIDEO_MODELS.items():
+                data.append({"id": mid, "object": "model", "created": 0,
+                             "owned_by": "doubao", "description": meta["label"],
+                             "kind": "video", "durations": meta["durations"],
+                             "ratios": meta["ratios"]})
+            return self._json(200, {"object": "list", "data": data})
         if path == "/auth/status":
             return self._json(200, get_client().health())
         self._json(404, {"error": {"message": "not found: %s" % path, "type": "not_found"}})
@@ -398,14 +452,109 @@ class Handler(BaseHTTPRequestHandler):
             return self._login_post(path)
         if not self._require_auth():
             return
-        if path != "/v1/chat/completions":
+        CHAT = "/v1/chat/completions"
+        IMAGES = "/v1/images/generations"
+        VIDEOS = "/v1/videos/generations"
+        if path not in (CHAT, IMAGES, VIDEOS):
             return self._json(404, {"error": {"message": "not found: %s" % path, "type": "not_found"}})
         try:
             length = int(self.headers.get("content-length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}")
         except Exception as e:
             return self._json(400, {"error": {"message": "bad json: %s" % e, "type": "bad_request"}})
-        self._chat(body)
+        if path == CHAT:
+            return self._chat(body)
+        if path == IMAGES:
+            return self._images(body)
+        return self._videos(body)
+
+    # -- image generation (OpenAI /v1/images/generations) ------------------- #
+    def _images(self, body: dict[str, Any]) -> None:
+        prompt = str(body.get("prompt") or "").strip()
+        if not prompt:
+            return self._json(400, {"error": {"message": "prompt is required",
+                                              "type": "invalid_request_error"}})
+        model = str(body.get("model") or "Seedream 4.5")
+        if model not in IMAGE_MODELS:
+            return self._json(400, {"error": {"message": "unknown image model %r" % model,
+                                              "type": "invalid_request_error"}})
+        ratio = (str(body.get("ratio") or body.get("aspect_ratio") or "")
+                 or _ratio_from_size(str(body.get("size") or "")) or "1:1")
+        style = str(body.get("style") or "")
+        n = body.get("n") or 1
+        try:
+            n = max(1, min(int(n), 4))
+        except Exception:
+            n = 1
+        refs = body.get("image") or body.get("images") or body.get("reference_images")
+        if refs:
+            return self._json(400, {"error": {
+                "message": "reference images are not wired yet (upload flow pending)",
+                "type": "not_implemented"}})
+
+        cli = get_client()
+        STATE["requests"] += 1
+        urls: list[str] = []
+        try:
+            for _ in range(n):
+                urls.extend(cli.generate_image(prompt, model=model, ratio=ratio, style=style))
+        except DoubaoError as e:
+            status = 503 if isinstance(e, (NotLoggedIn, RiskControl)) else 502
+            return self._json(status, {"error": e.as_dict()})
+
+        data = []
+        fmt = str(body.get("response_format") or "url")
+        for u in urls:
+            if fmt == "b64_json":
+                try:
+                    import base64
+
+                    r = cli.http.get(u, timeout=120)
+                    data.append({"b64_json": base64.b64encode(r.content).decode("ascii")})
+                    continue
+                except Exception:
+                    pass
+            data.append({"url": u})
+        return self._json(200, {"created": int(time.time()), "data": data,
+                                "images": urls, "model": model})
+
+    # -- video generation (blocking) --------------------------------------- #
+    def _videos(self, body: dict[str, Any]) -> None:
+        prompt = str(body.get("prompt") or "").strip()
+        if not prompt:
+            return self._json(400, {"error": {"message": "prompt is required",
+                                              "type": "invalid_request_error"}})
+        model = str(body.get("model") or "Seedance 2.0 Mini")
+        if model not in VIDEO_MODELS:
+            return self._json(400, {"error": {"message": "unknown video model %r" % model,
+                                              "type": "invalid_request_error"}})
+        try:
+            duration = int(body.get("duration") or body.get("seconds") or 10)
+        except Exception:
+            duration = 10
+        duration = max(4, min(15, duration))
+        ratio = str(body.get("ratio") or body.get("aspect_ratio") or "16:9")
+        if ratio.lower() == "auto" or ratio == "自动":
+            ratio = ""
+
+        cli = get_client()
+        STATE["requests"] += 1
+        try:
+            res = cli.generate_video(prompt, model=model, duration=duration, ratio=ratio)
+        except DoubaoError as e:
+            status = 503 if isinstance(e, (NotLoggedIn, RiskControl)) else 502
+            if e.kind == "timeout":
+                status = 504
+            return self._json(status, {"error": e.as_dict()})
+
+        url = res.get("url", "")
+        return self._json(200, {
+            "created": int(time.time()), "model": model, "status": "completed",
+            "data": ([{"url": url, "cover_url": res.get("cover_url", "")}] if url else []),
+            "videos": [{"video_url": url, "cover_url": res.get("cover_url", "")}],
+            "conversation_id": res.get("conversation_id", ""),
+            "message": res.get("message", ""),
+        })
 
     # -- browser-paired login ---------------------------------------------- #
     def _login_collect(self) -> None:
