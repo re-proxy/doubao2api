@@ -276,5 +276,30 @@ class ArchiveTest(unittest.TestCase):
         self.assertFalse(c._archive_conversation(""))
 
 
+class ConfirmationTest(unittest.TestCase):
+    def test_message_text_and_needs_confirmation(self):
+        msg = {"index": 2, "content": json.dumps([{
+            "block_type": 10000,
+            "content": json.dumps({"text": "视频生成消耗较高……是否按以上参数开始生成视频？"})}])}
+        self.assertIn("是否按以上参数", media.message_text(msg))
+        self.assertTrue(media.needs_confirmation(media.message_text(msg)))
+
+    def test_acceptance_is_not_confirmation(self):
+        self.assertFalse(media.needs_confirmation(
+            "本次使用 Seedance 2.0 Mini 生成，大约需要 1-3 分钟。视频生成好后，我会主动发送给你。"))
+        self.assertFalse(media.needs_confirmation(""))
+        self.assertFalse(media.needs_confirmation("你的视频生成好了。"))
+
+    def test_latest_message_text_picks_highest_index(self):
+        msgs = [
+            {"index": 1, "content": json.dumps([{"block_type": 10000,
+             "content": json.dumps({"text": "user prompt"})}])},
+            {"index": 2, "content": json.dumps([{"block_type": 10000,
+             "content": json.dumps({"text": "确认后我再开始生成视频"})}])},
+        ]
+        self.assertIn("确认后", media.latest_message_text(msgs))
+        self.assertTrue(media.needs_confirmation(media.latest_message_text(msgs)))
+
+
 if __name__ == "__main__":
     unittest.main()

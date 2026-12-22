@@ -602,6 +602,52 @@ def video_from_messages(messages: list[dict[str, Any]]) -> dict[str, Any] | None
     return None
 
 
+def message_text(msg: dict[str, Any]) -> str:
+    """Visible text of a latest_messagelist message object."""
+    out: list[str] = []
+    for block in _blocks_of_message(msg):
+        for field in ("content_v2", "content"):
+            raw = block.get(field)
+            if isinstance(raw, str):
+                try:
+                    raw = json.loads(raw)
+                except Exception:
+                    continue
+            if isinstance(raw, dict):
+                tb = raw.get("text_block")
+                if isinstance(tb, dict) and isinstance(tb.get("text"), str):
+                    out.append(tb["text"])
+                    break
+                t = raw.get("text")
+                if isinstance(t, str) and t:
+                    out.append(t)
+                    break
+    return "".join(out)
+
+
+def latest_message_text(messages: list[dict[str, Any]]) -> str:
+    """Text of the highest-index (newest) message."""
+    if not messages:
+        return ""
+    newest = max((m for m in messages if isinstance(m, dict)),
+                 key=lambda m: m.get("index") or 0, default=None)
+    return message_text(newest) if newest else ""
+
+
+def needs_confirmation(text: str) -> bool:
+    """The video ability sometimes answers with a plan and asks to confirm first.
+
+    Observed: "视频生成消耗较高，确认后将按所示方案开始后台生成。是否按以上参数
+    开始生成视频？" and "确认后我再开始生成视频。" In that case the task has NOT been
+    submitted; we must send a confirmation message in the same conversation.
+    """
+    t = text or ""
+    if not t:
+        return False
+    return ("是否" in t or "确认后" in t) and (
+        "开始生成" in t or "开始后台生成" in t or "生成视频" in t)
+
+
 def is_acceptance(text: str) -> bool:
     return any(p in (text or "") for p in _ACCEPT_PHRASES)
 

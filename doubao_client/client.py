@@ -513,6 +513,7 @@ class DoubaoClient:
 
         deadline = time.time() + timeout
         last_text = ""
+        confirmed = False
         while time.time() < deadline:
             # Do not swallow errors here: an expired session must surface as
             # NotLoggedIn at once, not keep the poll loop silent for 10 minutes.
@@ -520,6 +521,14 @@ class DoubaoClient:
             video = media.video_from_messages(msgs)
             if video and video.get("url"):
                 return result(video, last_text)
+            if not confirmed and media.needs_confirmation(media.latest_message_text(msgs)):
+                # The ability answered with a "视频方案…是否按以上参数开始生成视频？"
+                # question instead of starting: the task is NOT submitted until we
+                # reply in the same conversation. Do it for the caller.
+                confirmed = True
+                for _ in self.chat_stream("确认，按以上参数开始生成", conversation_id=cid):
+                    pass
+                continue
             time.sleep(poll_interval)
 
         raise DoubaoError("video task in conversation %s timed out waiting for a url"
