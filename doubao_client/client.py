@@ -430,15 +430,49 @@ class DoubaoClient:
                               kind="upstream", code=int(code) if str(code).isdigit() else 0)
         return (((data.get("data") or {}).get("message_map") or {}).get(conversation_id)) or []
 
+    def _archive_conversation(self, conversation_id: str, local_conversation_id: str = "",
+                              bot_id: str | None = None) -> bool:
+        """POST /alice/conversation/archive -> hide the conversation from the sidebar.
+
+        The web UI has a "删除对话" shortcut, but the main JS bundle exposes no
+        delete endpoint - archive is what the frontend does expose. Best effort:
+        returns False on any failure, never raises.
+        """
+        if not conversation_id:
+            return False
+        q = media.messagelist_query(self.session)
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "*/*",
+            "Referer": params.BASE_URL + "/chat/" + conversation_id,
+            "Origin": params.BASE_URL,
+            "Agw-Js-Conv": "str, str",
+        }
+        body = {"conversation_id": conversation_id,
+                "bot_id": bot_id or im.DEFAULT_BOT_ID,
+                "local_conversation_id": local_conversation_id}
+        try:
+            r = self.http.post(params.BASE_URL + media.ARCHIVE_PATH, params=q,
+                               json=body, headers=headers, timeout=60)
+            data = r.json()
+        except Exception:
+            return False
+        return not data.get("code")
+
     def generate_video(self, prompt: str, *, model: str = "", duration: int = 10,
                        ratio: str = "16:9", timeout: float = 600.0,
-                       poll_interval: float = 6.0) -> dict[str, Any]:
+                       poll_interval: float = 6.0, archive: bool = True) -> dict[str, Any]:
         """Generate a video; blocks until a URL is available (or timeout).
 
         The web build answers the submission with "正在生成…" and no task url; the
         finished video arrives later as a NEW message in the conversation
         (block_type 2074, creations[].video.download_url). So we poll
         /alice/conversation/latest_messagelist for that message.
+
+        Upstream treats video generation as a chat ability and creates a new
+        conversation for each submission (we send conversation_id=""). When
+        ``archive`` is true (default) that conversation is archived right after
+        the video URL is obtained, so the sidebar stays clean.
         """
         body = media.build_video_body(prompt, model=model or media.DEFAULT_VIDEO_MODEL,
                                       duration=duration, ratio=ratio)
@@ -447,15 +481,26 @@ class DoubaoClient:
         if blocker:
             raise self._media_error(blocker)
 
-        cid = (media.extract_conversation_id(text, frames)
+        ack = media.extract_ack_meta(text, frames)
+        cid = (ack.get("conversation_id")
+               or media.extract_conversation_id(text, frames)
                or media.conversation_id(frames) or self.last_conversation_id)
+        local_cid = (ack.get("local_conversation_id")
+                     or body.get("client_meta", {}).get("local_conversation_id", ""))
+        archived: bool | None = None
 
         def result(video: dict[str, Any], msg: str = "") -> dict[str, Any]:
+            nonlocal archived
+            if archive and cid and archived is None:
+                archived = self._archive_conversation(cid, local_cid)
             self._last_success = time.time()
-            return {"url": video.get("url", ""),
-                    "cover_url": video.get("cover_url") or video.get("cover", ""),
-                    "task_id": video.get("task_id", ""),
-                    "conversation_id": cid, "message": msg}
+            out = {"url": video.get("url", ""),
+                   "cover_url": video.get("cover_url") or video.get("cover", ""),
+                   "task_id": video.get("task_id", ""),
+                   "conversation_id": cid, "message": msg}
+            if archive:
+                out["archived"] = bool(archived)
+            return out
 
         # old event_type protocol: the url may already be in the submit stream
         videos = media.extract_video_urls(frames)

@@ -554,6 +554,7 @@ class Handler(BaseHTTPRequestHandler):
             "videos": [{"video_url": url, "cover_url": res.get("cover_url", "")}],
             "conversation_id": res.get("conversation_id", ""),
             "message": res.get("message", ""),
+            "archived": res.get("archived"),
         })
 
     # -- browser-paired login ---------------------------------------------- #

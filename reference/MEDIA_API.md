@@ -79,9 +79,27 @@ body: {"request_list":[{"conversation_id":"...","batch_size":30}]}
 - 一个视频任务失败时（额度用尽 / 违规），会话里会有一条提示消息，目前没有专门解析。
 - 额度：视频/生图扣每日免费额度。
 
+## 会话污染与清理（archive）
+
+视频走 `/chat/completion` 的 `chat_ability`，上游把它当成会话里的 AI 创作来跑：
+`client_meta.conversation_id` 传空 → **每提交一次就新建一个会话**，标题由 prompt
+自动生成，侧栏里就是一条「生成…视频」。生图（`/samantha/chat/completion`，2009）不会建会话。
+
+拿 `generate_video` 拿到 URL 之后默认调
+`POST /alice/conversation/archive`（web query、不签名）把会话归档，侧栏消失。
+body：`{conversation_id, bot_id, local_conversation_id}`，其中 local id 来自
+`ack_client_meta.local_conversation_id`。返回值里多一个 `archived: true/false`；
+归档失败不影响主流程（best effort）。`generate_video(..., archive=False)` 可关闭。
+主 bundle 里没找到 delete 接口（只有 archive），所以用的是 archive。
+
+注意：**上下文由我们本地发的 `messages` 决定**，不是 `conversation_id` 自动带出来的
+（上游不会凭 conversation_id 记前文，chat 多轮是 `server.history_for` 在本地重放
+transcript）。视频请求的 `messages` 只有当次 prompt —— 所以复用同一会话也不会把
+旧产物塞进上下文；归档只是为了让侧栏干净。12-17 留下的 10 个测试视频会话已归档。
+
 ## 代码位置
 
 - 协议 & 解析：`doubao_client/media.py`
-- 客户端方法：`DoubaoClient.generate_image` / `generate_video` / `_latest_messages`
+- 客户端方法：`DoubaoClient.generate_image` / `generate_video` / `_latest_messages` / `_archive_conversation`
 - HTTP 端点：`server.py` → `_images` / `_videos`
 - 测试：`tests/test_media.py`

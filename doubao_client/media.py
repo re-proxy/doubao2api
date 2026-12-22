@@ -45,6 +45,7 @@ VIDEO_MODELS = [
 IMAGE_PATH = "/samantha/chat/completion"
 VIDEO_PATH = "/chat/completion"
 ASYNC_POLL_PATH = "/samantha/chat/async/stream"
+ARCHIVE_PATH = "/alice/conversation/archive"
 
 # words that mean the task was refused / quota exhausted rather than produced
 _BLOCK_PHRASES = (
@@ -495,6 +496,35 @@ def extract_conversation_id(raw: str, frames: list[dict[str, Any]] | None = None
             return r
     m = re.search(r'"conversation_id"\s*:\s*"(\d{5,})"', raw or "")
     return m.group(1) if m else ""
+
+
+def extract_ack_meta(raw: str, frames: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Return ack_client_meta from a completion stream.
+
+    It carries conversation_id, local_conversation_id and conversation_type.
+    Used to archive the conversation after a media job is done.
+    """
+    def walk(obj: Any) -> dict[str, Any] | None:
+        if isinstance(obj, dict):
+            meta = obj.get("ack_client_meta")
+            if isinstance(meta, dict) and meta.get("conversation_id"):
+                return meta
+            for v in obj.values():
+                r = walk(v)
+                if r:
+                    return r
+        elif isinstance(obj, list):
+            for v in obj:
+                r = walk(v)
+                if r:
+                    return r
+        return None
+
+    for f in frames or []:
+        r = walk(f)
+        if r:
+            return r
+    return {}
 
 
 # ---- async video result: read it from the conversation message list ---------- #

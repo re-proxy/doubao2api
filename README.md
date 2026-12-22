@@ -207,8 +207,12 @@ curl -m 600 http://127.0.0.1:9090/v1/videos/generations \
 
 上游是异步的：提交后约 1-5 分钟成片。本接口**阻塞等待**视频 URL
 （轮询会话消息直到出现 `creation` 里的视频），超时返回 504。
-返回 `{"status":"completed","data":[{"url","cover_url"}],"videos":[{"video_url","cover_url"}]}`。
+返回 `{"status":"completed","data":[{"url","cover_url"}],"videos":[{"video_url","cover_url"}],"archived":true}`。
 模型：`Seedance 2.5` / `Seedance 2.0` / `Seedance 2.0 Mini`；`duration` 4-15 秒（默认 10）。
+
+> 上游把视频当会话里的 AI 创作执行，每提交一次会新建一个会话。生完拿到 URL 后会自动
+> 调 `/alice/conversation/archive` 把它归档（`archived:true`），侧栏不会留下记录。
+> `generate_video(..., archive=False)` 可关闭。
 
 > 视频/生图消耗每日免费额度；额度用尽时上游会在消息里给出相应提示，接口按上游错误返回。
 

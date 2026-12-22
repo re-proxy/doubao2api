@@ -220,5 +220,61 @@ class MediaEndpointTest(unittest.TestCase):
         self.assertEqual(self.stub.video_requests[-1][2], 5)
 
 
+class ArchiveTest(unittest.TestCase):
+    def test_extract_ack_meta(self):
+        frames = media.events_from_text(
+            'data: {"query_list":[],"ack_client_meta":{"conversation_id":"12345",'
+            '"local_conversation_id":"local_9"}}\n\n')
+        meta = media.extract_ack_meta("", frames)
+        self.assertEqual(meta.get("conversation_id"), "12345")
+        self.assertEqual(meta.get("local_conversation_id"), "local_9")
+
+    def test_archive_posts_expected_body(self):
+        from doubao_client.client import DoubaoClient
+
+        calls = {}
+
+        class FakeResp:
+            def json(self):
+                return {"code": 0, "msg": ""}
+
+        class FakeHTTP:
+            def post(self, url, **kw):
+                calls["url"] = url
+                calls["kw"] = kw
+                return FakeResp()
+
+        c = DoubaoClient(Session(), sign_mode="none")
+        c.http = FakeHTTP()
+        ok = c._archive_conversation("cid1", "local_1", bot_id="bot")
+        self.assertTrue(ok)
+        self.assertTrue(calls["url"].endswith("/alice/conversation/archive"))
+        body = calls["kw"]["json"]
+        self.assertEqual(body["conversation_id"], "cid1")
+        self.assertEqual(body["local_conversation_id"], "local_1")
+        self.assertEqual(body["bot_id"], "bot")
+
+    def test_archive_false_on_error_code(self):
+        from doubao_client.client import DoubaoClient
+
+        class FakeResp:
+            def json(self):
+                return {"code": 710010202, "msg": "x"}
+
+        class FakeHTTP:
+            def post(self, url, **kw):
+                return FakeResp()
+
+        c = DoubaoClient(Session(), sign_mode="none")
+        c.http = FakeHTTP()
+        self.assertFalse(c._archive_conversation("cid1"))
+
+    def test_archive_false_without_conversation(self):
+        from doubao_client.client import DoubaoClient
+
+        c = DoubaoClient(Session(), sign_mode="none")
+        self.assertFalse(c._archive_conversation(""))
+
+
 if __name__ == "__main__":
     unittest.main()
